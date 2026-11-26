@@ -1,0 +1,91 @@
+[
+  {
+    "id": "srv-1",
+    "name": "Основной мир (Vanilla+)",
+    "software": "paper",
+    "version": "1.20.4",
+    "port": 25565,
+    "serverDir": "F:\\Projects\\craft-sphere\\server",
+    "jarName": "server.jar",
+    "autoStart": false,
+    "lastPlayed": "Сегодня",
+    "isCurrent": false
+  },
+  {
+    "id": "srv-1795355784501",
+    "name": "cs-vanilla-b28XGw",
+    "software": "vanilla",
+    "version": "1.20.4",
+    "port": 25570,
+    "serverDir": "C:\\Users\\kotpe\\AppData\\Local\\Temp\\cs-vanilla-b28XGw",
+    "autoStart": false,
+    "lastPlayed": "Сегодня",
+    "isCurrent": false
+  },
+  {
+    "id": "srv-1795355784580",
+    "name": "Мой Кастомный Сервер Выживания",
+    "software": "vanilla",
+    "version": "1.20.4",
+    "port": 25571,
+    "serverDir": "C:\\Users\\kotpe\\AppData\\Local\\Temp\\cs-vanilla-IMq710",
+    "autoStart": false,
+    "lastPlayed": "Сегодня",
+    "isCurrent": false
+  },
+  {
+    "id": "srv-1795355784635",
+    "name": "Server Alpha",
+    "software": "vanilla",
+    "version": "1.20.4",
+    "port": 25572,
+    "serverDir": "C:\\Users\\kotpe\\AppData\\Local\\Temp\\cs-vanilla-UxiS0p",
+    "autoStart": false,
+    "lastPlayed": "Сегодня",
+    "isCurrent": false
+  },
+  {
+    "id": "srv-1795355784720",
+    "name": "Server Beta",
+    "software": "vanilla",
+    "version": "1.20.4",
+    "port": 25573,
+    "serverDir": "C:\\Users\\kotpe\\AppData\\Local\\Temp\\cs-vanilla-gSQHfI",
+    "autoStart": false,
+    "lastPlayed": "Сегодня",
+    "isCurrent": false
+  },
+  {
+    "id": "srv-1795355784818",
+    "name": "cs-manifest-ItVMYE",
+    "software": "purpur",
+    "version": "1.20.4",
+    "port": 25580,
+    "serverDir": "C:\\Users\\kotpe\\AppData\\Local\\Temp\\cs-manifest-ItVMYE",
+    "autoStart": false,
+    "lastPlayed": "Сегодня",
+    "isCurrent": false
+  },
+  {
+    "id": "srv-1795604729330",
+    "name": "MinecraftServer_repair",
+    "software": "paper",
+    "version": "1.20.4",
+    "port": 25565,
+    "serverDir": "D:\\MinecraftServer_repair",
+    "autoStart": false,
+    "lastPlayed": "Сегодня",
+    "isCurrent": false
+  },
+  {
+    "id": "srv-1795697047896",
+    "name": "MinecraftServer_repair",
+    "software": "paper",
+    "version": "1.20.4",
+    "port": 25565,
+    "serverDir": "D:\\MinecraftServer_repair",
+    "autoStart": false,
+    "lastPlayed": "Сегодня",
+    "isCurrent": true
+  }
+]

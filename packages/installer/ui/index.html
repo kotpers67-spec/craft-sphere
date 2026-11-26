@@ -1,0 +1,2892 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CraftSphere 1.4.0 — Установщик (v2)</title>
+  <style>
+    :root {
+      --bg-stage: #090908;
+      --win-bg: #111110;
+      --sidebar-bg: #0d0d0c;
+      --surface-1: #161513;
+      --surface-2: #1c1b18;
+      --surface-3: #23211d;
+      --border-subtle: rgba(255, 247, 235, 0.075);
+      --border-medium: rgba(255, 247, 235, 0.13);
+      --border-strong: rgba(255, 247, 235, 0.22);
+
+      --text-primary: #f4efe8;
+      --text-secondary: #a8a095;
+      --text-muted: #6e675e;
+
+      --ember: #e57231;
+      --ember-hover: #ef8242;
+      --ember-dim: rgba(229, 114, 49, 0.14);
+      --ember-border: rgba(229, 114, 49, 0.42);
+      --ember-glow: rgba(229, 114, 49, 0.24);
+
+      --moss: #4caf75;
+      --moss-dim: rgba(76, 175, 117, 0.13);
+      --moss-border: rgba(76, 175, 117, 0.38);
+
+      --danger: #d9534f;
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      margin: 0;
+      padding: 0;
+      background: var(--win-bg);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: var(--text-primary);
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+    input, textarea {
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    body {
+      width: 100vw;
+      height: 100vh;
+      margin: 0;
+      padding: 0;
+      background: var(--win-bg);
+      overflow: hidden;
+    }
+
+    /* ============================================================
+       ПРЕВЬЮ-ПАНЕЛЬ (только для демонстрации макета, не переносить в prod)
+       ============================================================ */
+    .preview-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      padding: 5px 8px;
+      background: rgba(17, 17, 16, 0.88);
+      border: 1px solid var(--border-medium);
+      border-radius: 12px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    }
+
+    .preview-label {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      color: var(--text-muted);
+      padding: 0 8px;
+      letter-spacing: 0.02em;
+    }
+
+    .preview-divider {
+      width: 1px;
+      height: 18px;
+      background: var(--border-subtle);
+      margin: 0 4px;
+    }
+
+    .preview-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.18s var(--ease-smooth);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .preview-btn:hover {
+      color: var(--text-primary);
+      background: rgba(255, 247, 235, 0.05);
+    }
+
+    .preview-btn.active {
+      background: var(--ember-dim);
+      border-color: var(--ember-border);
+      color: #f9b288;
+    }
+
+    .preview-btn.utility {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      color: var(--text-secondary);
+      border-color: var(--border-subtle);
+      background: rgba(255, 247, 235, 0.03);
+    }
+
+    .preview-btn.utility:hover {
+      border-color: var(--border-medium);
+      color: var(--text-primary);
+    }
+
+    /* ============================================================
+       ГЛАВНОЕ ОКНО УСТАНОВЩИКА (860x560)
+       ============================================================ */
+    .installer-window {
+      width: 100vw;
+      height: 100vh;
+      box-sizing: border-box;
+      background: var(--win-bg);
+      border: 1px solid var(--border-medium);
+      border-radius: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+    .screen { padding: 20px 26px 18px; gap: 12px; }
+    .overview-hero { padding: 15px 18px; }
+    .bento-card { padding: 13px 15px; gap: 8px; }
+    .bento-text { font-size: 11.5px; line-height: 1.38; }
+    .stepper-row { cursor: default !important; }
+
+    /* Тонкая текстура зерна поверх окна (без base64) */
+    .window-grain {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.032;
+      z-index: 40;
+      mix-blend-mode: overlay;
+    }
+
+    /* Кастомный TopBar */
+    .topbar {
+      height: 44px;
+      padding: 0 14px 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(13, 13, 12, 0.92);
+      user-select: none;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .topbar-logo-slot {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-medium);
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .topbar-logo-slot img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .topbar-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .topbar-sep {
+      color: var(--text-muted);
+      font-size: 11px;
+    }
+
+    .topbar-sub {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .win-controls {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .win-btn {
+      width: 28px;
+      height: 26px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .win-btn:hover {
+      background: rgba(255, 247, 235, 0.07);
+      color: var(--text-primary);
+    }
+
+    .win-btn.close:hover {
+      background: rgba(217, 83, 79, 0.22);
+      color: #ffb4b1;
+    }
+
+    /* Основной двухпанельный корпус */
+    .shell {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 226px 1fr;
+      min-height: 0;
+      position: relative;
+    }
+
+    /* ============================================================
+       ЛЕВЫЙ САЙДБАР + ИСПРАВЛЕННЫЙ СТЕППЕР
+       ============================================================ */
+    .sidebar {
+      background: var(--sidebar-bg);
+      border-right: 1px solid var(--border-subtle);
+      padding: 20px 18px 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .sidebar::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 20% 0%, rgba(229, 114, 49, 0.08), transparent 55%),
+        linear-gradient(180deg, transparent 70%, rgba(0, 0, 0, 0.25) 100%);
+      pointer-events: none;
+    }
+
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      position: relative;
+      z-index: 2;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .brand-logo-box {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: linear-gradient(180deg, #211f1b 0%, #151412 100%);
+      border: 1px solid var(--border-medium);
+      box-shadow:
+        0 1px 0 inset rgba(255, 247, 235, 0.09),
+        0 8px 18px rgba(0, 0, 0, 0.45);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+
+    .brand-logo-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .brand-meta {
+      min-width: 0;
+    }
+
+    .brand-name {
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      line-height: 1.2;
+    }
+
+    .brand-ver-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .ver-pill {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10px;
+      font-weight: 600;
+      color: #f6b084;
+      background: var(--ember-dim);
+      border: 1px solid var(--ember-border);
+      padding: 1px 6px;
+      border-radius: 5px;
+      line-height: 1.5;
+    }
+
+    .arch-tag {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10px;
+      color: var(--text-muted);
+    }
+
+    /* ИСПРАВЛЕННЫЙ СТЕППЕР:
+       Каждый шаг состоит из 2 колонок (индикатор + текст).
+       Соединительная линия — отдельный элемент СТРОГО МЕЖДУ кружками,
+       поэтому она физически НЕ МОЖЕТ перекрыть галочку или цифру. */
+    .stepper {
+      display: flex;
+      flex-direction: column;
+      margin-top: 22px;
+      position: relative;
+      z-index: 2;
+      flex: 1;
+    }
+
+    .stepper-row {
+      display: grid;
+      grid-template-columns: 28px 1fr;
+      column-gap: 12px;
+      align-items: stretch;
+      cursor: pointer;
+    }
+
+    .stepper-row:last-child .step-connector {
+      display: none;
+    }
+
+    .step-rail {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .step-node {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--surface-1);
+      border: 1.5px solid var(--border-medium);
+      display: grid;
+      place-items: center;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      position: relative;
+      flex-shrink: 0;
+      transition:
+        background 0.28s var(--ease-smooth),
+        border-color 0.28s var(--ease-smooth),
+        color 0.28s var(--ease-smooth),
+        box-shadow 0.28s var(--ease-smooth),
+        transform 0.28s var(--ease-out-expo);
+    }
+
+    .step-node .step-num {
+      transition: opacity 0.2s, transform 0.2s;
+    }
+
+    .step-node .step-check {
+      position: absolute;
+      width: 13px;
+      height: 13px;
+      opacity: 0;
+      transform: scale(0.7);
+      transition: opacity 0.22s, transform 0.28s var(--ease-out-expo);
+    }
+
+    .step-node .step-check path {
+      stroke-dasharray: 20;
+      stroke-dashoffset: 20;
+      transition: stroke-dashoffset 0.36s var(--ease-out-expo) 0.08s;
+    }
+
+    /* Активный шаг */
+    .stepper-row.active .step-node {
+      background: var(--ember);
+      border-color: var(--ember);
+      color: #130b06;
+      box-shadow: 0 0 0 4px rgba(229, 114, 49, 0.16);
+    }
+
+    /* Завершённый шаг */
+    .stepper-row.done .step-node {
+      background: var(--moss-dim);
+      border-color: var(--moss);
+      color: var(--moss);
+    }
+
+    .stepper-row.done .step-num {
+      opacity: 0;
+      transform: scale(0.5);
+    }
+
+    .stepper-row.done .step-check {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .stepper-row.done .step-check path {
+      stroke-dashoffset: 0;
+    }
+
+    /* Линия строго МЕЖДУ кружками (margin 5px сверху и снизу — ноль перекрытий!) */
+    .step-connector {
+      width: 2px;
+      height: 26px;
+      margin: 5px 0;
+      border-radius: 2px;
+      background: rgba(255, 247, 235, 0.09);
+      position: relative;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .step-connector-fill {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 100%;
+      background: var(--moss);
+      transform-origin: top;
+      transform: scaleY(0);
+      transition: transform 0.42s var(--ease-out-expo);
+    }
+
+    .stepper-row.done .step-connector-fill {
+      transform: scaleY(1);
+    }
+
+    .step-text {
+      padding-top: 2px;
+      padding-bottom: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .stepper-row:last-child .step-text {
+      padding-bottom: 0;
+    }
+
+    .step-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      transition: color 0.22s;
+      line-height: 1.25;
+    }
+
+    .step-desc {
+      font-size: 11px;
+      color: #544e46;
+      line-height: 1.3;
+      transition: color 0.22s;
+    }
+
+    .stepper-row:hover .step-title {
+      color: var(--text-secondary);
+    }
+
+    .stepper-row.active .step-title {
+      color: var(--text-primary);
+    }
+
+    .stepper-row.active .step-desc {
+      color: var(--text-secondary);
+    }
+
+    .stepper-row.done .step-title {
+      color: #c8d8cd;
+    }
+
+    .stepper-row.done .step-desc {
+      color: #6b7d71;
+    }
+
+    /* Нижняя техсводка в сайдбаре */
+    .sidebar-specs {
+      position: relative;
+      z-index: 2;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10.5px;
+    }
+
+    .spec-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: var(--text-muted);
+    }
+
+    .spec-val {
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    .spec-val.live {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: #b7d6c3;
+    }
+
+    .spec-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--moss);
+      box-shadow: 0 0 8px rgba(76, 175, 117, 0.7);
+    }
+
+    /* ============================================================
+       ПРАВАЯ РАБОЧАЯ ОБЛАСТЬ + ФУТЕР
+       ============================================================ */
+    .workspace {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--win-bg);
+      position: relative;
+    }
+
+    .stage-container {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      min-height: 0;
+    }
+
+    .screen {
+      position: absolute;
+      inset: 0;
+      padding: 22px 26px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      opacity: 0;
+      transform: translateY(12px);
+      pointer-events: none;
+      transition:
+        opacity 0.34s var(--ease-smooth),
+        transform 0.42s var(--ease-out-expo);
+    }
+
+    .screen.active {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    .screen.leaving-up {
+      opacity: 0;
+      transform: translateY(-10px);
+    }
+
+    /* Стаггер-появление дочерних элементов */
+    .screen.active .stagger {
+      animation: staggerIn 0.45s var(--ease-out-expo) both;
+      animation-delay: calc(var(--i, 0) * 55ms);
+    }
+
+    @keyframes staggerIn {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* ============================================================
+       ЭКРАН 1: ПЕРЕРАБОТАННЫЙ «ОБЗОР» (ФЛАГМАНСКИЙ BENTO-ДИЗАЙН)
+       ============================================================ */
+    .overview-hero {
+      position: relative;
+      border-radius: 12px;
+      padding: 18px 20px;
+      background:
+        radial-gradient(circle at 92% 15%, rgba(229, 114, 49, 0.14), transparent 52%),
+        linear-gradient(180deg, #1b1916 0%, #141311 100%);
+      border: 1px solid var(--border-medium);
+      box-shadow:
+        0 1px 0 inset rgba(255, 247, 235, 0.08),
+        0 12px 30px rgba(0, 0, 0, 0.32);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      overflow: hidden;
+    }
+
+    /* Архитектурная чертёжная сетка в углу Hero */
+    .overview-hero::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 210px;
+      height: 100%;
+      background-image:
+        linear-gradient(rgba(255, 247, 235, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 247, 235, 0.04) 1px, transparent 1px);
+      background-size: 18px 18px;
+      mask-image: linear-gradient(240deg, black 10%, transparent 78%);
+      -webkit-mask-image: linear-gradient(240deg, black 10%, transparent 78%);
+      pointer-events: none;
+    }
+
+    .hero-main {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      position: relative;
+      z-index: 2;
+      min-width: 0;
+    }
+
+    .hero-logo-plinth {
+      width: 64px;
+      height: 64px;
+      border-radius: 15px;
+      background: linear-gradient(160deg, #26231e 0%, #141311 100%);
+      border: 1px solid rgba(229, 114, 49, 0.35);
+      box-shadow:
+        0 1px 0 inset rgba(255, 247, 235, 0.14),
+        0 10px 26px rgba(0, 0, 0, 0.5),
+        0 0 28px rgba(229, 114, 49, 0.14);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+
+    .hero-logo-plinth img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    .hero-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #f3a678;
+      margin-bottom: 4px;
+    }
+
+    .kicker-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ember);
+      box-shadow: 0 0 8px var(--ember);
+      animation: pulseEmber 2.2s ease-in-out infinite;
+    }
+
+    @keyframes pulseEmber {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.82); }
+    }
+
+    .hero-title {
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--text-primary);
+      line-height: 1.15;
+    }
+
+    .hero-subtitle {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      margin-top: 5px;
+      line-height: 1.4;
+      max-width: 340px;
+    }
+
+    /* Правый компактный тех-блок сборки в Hero */
+    .hero-telemetry {
+      position: relative;
+      z-index: 2;
+      background: rgba(13, 13, 12, 0.72);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 148px;
+      backdrop-filter: blur(8px);
+    }
+
+    .tel-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10.5px;
+    }
+
+    .tel-k { color: var(--text-muted); }
+    .tel-v { color: var(--text-primary); font-weight: 500; }
+    .tel-v.accent { color: #f6b084; }
+
+    /* Bento-сетка возможностей */
+    .bento-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: auto 1fr;
+      gap: 12px;
+      min-height: 0;
+    }
+
+    .bento-card {
+      position: relative;
+      background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface-1) 100%);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      overflow: hidden;
+      box-shadow: 0 1px 0 inset rgba(255, 247, 235, 0.05);
+      transition:
+        border-color 0.25s var(--ease-smooth),
+        transform 0.28s var(--ease-out-expo),
+        box-shadow 0.28s var(--ease-smooth);
+    }
+
+    .bento-card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(
+        260px circle at var(--mx, 50%) var(--my, 50%),
+        rgba(229, 114, 49, 0.11),
+        transparent 68%
+      );
+      opacity: 0;
+      transition: opacity 0.28s ease;
+      pointer-events: none;
+    }
+
+    .bento-card:hover {
+      border-color: rgba(229, 114, 49, 0.34);
+      transform: translateY(-1px);
+      box-shadow:
+        0 1px 0 inset rgba(255, 247, 235, 0.08),
+        0 10px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .bento-card:hover::before {
+      opacity: 1;
+    }
+
+    .bento-card.wide {
+      grid-column: 1 / -1;
+      flex-direction: row;
+      align-items: center;
+      gap: 18px;
+      padding: 15px 18px;
+    }
+
+    .bento-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      position: relative;
+      z-index: 2;
+    }
+
+    .bento-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: rgba(255, 247, 235, 0.04);
+      border: 1px solid var(--border-medium);
+      display: grid;
+      place-items: center;
+      color: var(--ember);
+      flex-shrink: 0;
+      transition: background 0.2s, border-color 0.2s;
+    }
+
+    .bento-card:hover .bento-icon {
+      background: var(--ember-dim);
+      border-color: var(--ember-border);
+    }
+
+    .bento-icon.moss {
+      color: var(--moss);
+    }
+
+    .bento-card:hover .bento-icon.moss {
+      background: var(--moss-dim);
+      border-color: var(--moss-border);
+    }
+
+    .bento-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      letter-spacing: -0.01em;
+    }
+
+    .bento-text {
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.48;
+      position: relative;
+      z-index: 2;
+    }
+
+    .bento-wide-left {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      position: relative;
+      z-index: 2;
+    }
+
+    /* Чипы серверных ядер */
+    .core-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      max-width: 224px;
+      justify-content: flex-end;
+      position: relative;
+      z-index: 2;
+    }
+
+    .core-chip {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      background: rgba(13, 13, 12, 0.78);
+      border: 1px solid var(--border-subtle);
+      padding: 4px 8px;
+      border-radius: 6px;
+      transition: border-color 0.2s, color 0.2s, background 0.2s;
+    }
+
+    .bento-card:hover .core-chip {
+      border-color: var(--border-medium);
+    }
+
+    .core-chip.highlight {
+      color: #f6b084;
+      border-color: rgba(229, 114, 49, 0.35);
+      background: rgba(229, 114, 49, 0.1);
+    }
+
+    /* Мини-теги в нижних карточках */
+    .mini-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      position: relative;
+      z-index: 2;
+    }
+
+    .mini-pill {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10px;
+      padding: 3px 7px;
+      border-radius: 5px;
+      background: rgba(13, 13, 12, 0.75);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .mini-pill .dot-moss {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--moss);
+    }
+
+    .mini-pill.jdk-active {
+      color: #f6b084;
+      border-color: rgba(229, 114, 49, 0.35);
+      background: rgba(229, 114, 49, 0.09);
+    }
+
+    /* ============================================================
+       ЭКРАН 2: ПАРАМЕТРЫ УСТАНОВКИ
+       ============================================================ */
+    .screen-header {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .screen-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .screen-sub {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    .panel {
+      background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface-1) 100%);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 1px 0 inset rgba(255, 247, 235, 0.04);
+    }
+
+    .field-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .field-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .preset-pills {
+      display: flex;
+      gap: 5px;
+    }
+
+    .preset-pill {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10px;
+      color: var(--text-muted);
+      background: rgba(255, 247, 235, 0.03);
+      border: 1px solid var(--border-subtle);
+      border-radius: 5px;
+      padding: 2px 7px;
+      cursor: pointer;
+      transition: all 0.16s;
+    }
+
+    .preset-pill:hover,
+    .preset-pill.active {
+      color: #f6b084;
+      border-color: var(--ember-border);
+      background: var(--ember-dim);
+    }
+
+    .path-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .path-input {
+      flex: 1;
+      background: #0c0c0b;
+      border: 1px solid var(--border-medium);
+      border-radius: 8px;
+      padding: 9px 12px;
+      color: var(--text-primary);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .path-input:focus {
+      border-color: var(--ember-border);
+      box-shadow: 0 0 0 3px rgba(229, 114, 49, 0.12);
+    }
+
+    .disk-meter {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-top: 2px;
+    }
+
+    .disk-meta {
+      display: flex;
+      justify-content: space-between;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .disk-meta strong {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .disk-bar {
+      height: 5px;
+      background: #0c0c0b;
+      border-radius: 99px;
+      overflow: hidden;
+      border: 1px solid var(--border-subtle);
+      display: flex;
+    }
+
+    .disk-used {
+      width: 44%;
+      background: #2f2c27;
+    }
+
+    .disk-app {
+      width: 14%;
+      background: var(--ember);
+      transition: width 0.35s var(--ease-out-expo);
+    }
+
+    .disk-app.with-vpn {
+      width: 18%;
+    }
+
+    /* Тумблеры опций */
+    .options-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .option-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 11px 14px;
+      background: #0f0f0e;
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      user-select: none;
+    }
+
+    .option-item:hover {
+      border-color: var(--border-medium);
+      background: #141311;
+    }
+
+    .option-item.checked {
+      border-color: rgba(229, 114, 49, 0.28);
+    }
+
+    .option-copy strong {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .option-copy span {
+      display: block;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    .opt-size-tag {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--text-muted);
+      background: rgba(255, 247, 235, 0.04);
+      border: 1px solid var(--border-subtle);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+
+    /* Механический тумблер */
+    .switch {
+      position: relative;
+      width: 40px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+
+    .switch-track {
+      position: absolute;
+      inset: 0;
+      border-radius: 99px;
+      background: #25231f;
+      border: 1px solid var(--border-medium);
+      transition: background 0.24s var(--ease-smooth), border-color 0.24s;
+    }
+
+    .switch-thumb {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #9c9489;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
+      transition:
+        transform 0.28s var(--ease-out-expo),
+        background 0.24s;
+    }
+
+    .switch input:checked + .switch-track {
+      background: var(--ember);
+      border-color: var(--ember);
+    }
+
+    .switch input:checked + .switch-track .switch-thumb {
+      transform: translateX(18px);
+      background: #fff8f0;
+    }
+
+    /* ============================================================
+       ЭКРАН 3: УСТАНОВКА + ПЛАВНЫЙ КОНВЕЙЕР ИЗ 14–15 ЭТАПОВ
+       ============================================================ */
+    .install-top {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 14px 16px;
+      background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface-1) 100%);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      box-shadow: 0 1px 0 inset rgba(255, 247, 235, 0.05);
+    }
+
+    /* Изометрическая воксельная сборка */
+    .voxel-box {
+      width: 68px;
+      height: 68px;
+      border-radius: 11px;
+      background: #0d0d0c;
+      border: 1px solid var(--border-subtle);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .voxel-svg {
+      width: 56px;
+      height: 56px;
+    }
+
+    .voxel-piece {
+      opacity: 0.14;
+      transform: translateY(-6px);
+      transition:
+        opacity 0.45s var(--ease-smooth),
+        transform 0.55s var(--ease-out-expo);
+    }
+
+    .voxel-piece.lit {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .install-progress-col {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .install-head-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+    }
+
+    .install-heading {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--text-primary);
+    }
+
+    .install-stage-counter {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .install-pct {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 26px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+      letter-spacing: -0.03em;
+      line-height: 1;
+    }
+
+    .install-pct span {
+      font-size: 14px;
+      color: var(--ember);
+      margin-left: 1px;
+    }
+
+    .progress-track {
+      height: 8px;
+      background: #0b0b0a;
+      border: 1px solid var(--border-subtle);
+      border-radius: 99px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 99px;
+      background: linear-gradient(90deg, #c95a1e 0%, var(--ember) 72%, #f49a60 100%);
+      position: relative;
+      transition: width 0.14s linear;
+    }
+
+    .progress-fill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(255, 255, 255, 0.32) 50%,
+        transparent 100%
+      );
+      transform: translateX(-100%);
+      animation: barShimmer 1.6s linear infinite;
+    }
+
+    @keyframes barShimmer {
+      to { transform: translateX(100%); }
+    }
+
+    .install-file-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .install-file-path {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    .install-speed {
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+
+    /* КОНВЕЙЕР ЭТАПОВ: окно фиксированной высоты с мягким затуханием сверху и снизу */
+    .pipeline-shell {
+      flex: 1;
+      min-height: 0;
+      background: #0d0d0c;
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .pipeline-header {
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      background: rgba(22, 21, 19, 0.65);
+      flex-shrink: 0;
+    }
+
+    .pipeline-viewport {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      padding: 0 12px;
+      mask-image: linear-gradient(
+        to bottom,
+        transparent 0%,
+        black 16%,
+        black 82%,
+        transparent 100%
+      );
+      -webkit-mask-image: linear-gradient(
+        to bottom,
+        transparent 0%,
+        black 16%,
+        black 82%,
+        transparent 100%
+      );
+    }
+
+    .pipeline-track {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 12px 0 64px;
+      will-change: transform;
+      /* Медленный, плавный сдвиг ленты вверх */
+      transition: transform 0.92s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .pipe-item {
+      height: 44px;
+      padding: 0 12px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: rgba(255, 247, 235, 0.015);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+      transition:
+        background 0.4s var(--ease-smooth),
+        border-color 0.4s var(--ease-smooth),
+        opacity 0.45s var(--ease-smooth),
+        transform 0.45s var(--ease-smooth);
+    }
+
+    .pipe-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .pipe-icon {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      font-size: 10px;
+      border: 1px solid var(--border-medium);
+      background: var(--surface-1);
+      color: var(--text-muted);
+      transition: all 0.3s var(--ease-smooth);
+    }
+
+    .pipe-name {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: color 0.35s;
+    }
+
+    .pipe-status {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+      flex-shrink: 0;
+      min-width: 68px;
+      text-align: right;
+      transition: color 0.3s;
+    }
+
+    /* Состояние: Ожидание */
+    .pipe-item.pending {
+      opacity: 0.62;
+    }
+
+    /* Состояние: Активный (в фокусе) */
+    .pipe-item.active {
+      opacity: 1;
+      background: linear-gradient(90deg, rgba(229, 114, 49, 0.12) 0%, rgba(28, 27, 24, 0.92) 70%);
+      border-color: rgba(229, 114, 49, 0.38);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+    }
+
+    .pipe-item.active .pipe-icon {
+      border-color: var(--ember);
+      background: var(--ember-dim);
+      color: var(--ember);
+    }
+
+    .pipe-item.active .pipe-name {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .pipe-item.active .pipe-status {
+      color: #f6b084;
+      font-weight: 600;
+    }
+
+    .pipe-spinner {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      border: 1.8px solid rgba(229, 114, 49, 0.25);
+      border-top-color: var(--ember);
+      animation: spin 0.75s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Состояние: Готово (уходит вверх) */
+    .pipe-item.done {
+      opacity: 0.76;
+      background: rgba(76, 175, 117, 0.045);
+      border-color: rgba(76, 175, 117, 0.16);
+    }
+
+    .pipe-item.done .pipe-icon {
+      border-color: var(--moss);
+      background: var(--moss-dim);
+      color: var(--moss);
+    }
+
+    .pipe-item.done .pipe-name {
+      color: #b7c6bc;
+    }
+
+    .pipe-item.done .pipe-status {
+      color: var(--moss);
+    }
+
+    /* ============================================================
+       ЭКРАН 4: ГОТОВО
+       ============================================================ */
+    .finish-wrap {
+      flex: 1;
+      position: relative;
+      background:
+        radial-gradient(circle at 50% 24%, rgba(76, 175, 117, 0.11), transparent 56%),
+        linear-gradient(180deg, var(--surface-2) 0%, var(--surface-1) 100%);
+      border: 1px solid var(--border-subtle);
+      border-radius: 13px;
+      padding: 24px 28px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 14px;
+      overflow: hidden;
+    }
+
+    #confetti-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .finish-badge-wrap {
+      position: relative;
+      width: 68px;
+      height: 68px;
+      display: grid;
+      place-items: center;
+    }
+
+    .finish-ring-svg {
+      width: 68px;
+      height: 68px;
+      transform: rotate(-90deg);
+    }
+
+    .finish-ring-bg {
+      fill: rgba(76, 175, 117, 0.08);
+      stroke: rgba(76, 175, 117, 0.22);
+      stroke-width: 2;
+    }
+
+    .finish-ring-arc {
+      fill: none;
+      stroke: var(--moss);
+      stroke-width: 2.5;
+      stroke-linecap: round;
+      stroke-dasharray: 188.5;
+      stroke-dashoffset: 188.5;
+      transition: stroke-dashoffset 0.75s var(--ease-out-expo);
+    }
+
+    .finish-check-svg {
+      position: absolute;
+      width: 28px;
+      height: 28px;
+    }
+
+    .finish-check-path {
+      fill: none;
+      stroke: var(--moss);
+      stroke-width: 2.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-dasharray: 40;
+      stroke-dashoffset: 40;
+      transition: stroke-dashoffset 0.45s var(--ease-out-expo) 0.35s;
+    }
+
+    .screen.active .finish-ring-arc {
+      stroke-dashoffset: 0;
+    }
+
+    .screen.active .finish-check-path {
+      stroke-dashoffset: 0;
+    }
+
+    .finish-title {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .finish-desc {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      max-width: 400px;
+      line-height: 1.5;
+    }
+
+    .summary-strip {
+      width: 100%;
+      max-width: 470px;
+      background: rgba(12, 12, 11, 0.8);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 6px 16px;
+      text-align: left;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+    }
+
+    .sum-k { color: var(--text-muted); }
+    .sum-v { color: var(--text-primary); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .launch-toggle {
+      width: 100%;
+      max-width: 470px;
+      text-align: left;
+    }
+
+    /* Оверлей имитации запуска CraftSphere */
+    .launch-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(13, 13, 12, 0.94);
+      backdrop-filter: blur(10px);
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.35s var(--ease-smooth);
+    }
+
+    .launch-overlay.show {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .launch-logo-pulse {
+      width: 62px;
+      height: 62px;
+      border-radius: 16px;
+      background: var(--surface-2);
+      border: 1px solid var(--ember-border);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 0 36px rgba(229, 114, 49, 0.28);
+      animation: launchBeat 1.5s ease-in-out infinite;
+      overflow: hidden;
+    }
+
+    @keyframes launchBeat {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.05); }
+    }
+
+    /* ============================================================
+       НИЖНИЙ ФУТЕР
+       ============================================================ */
+    .footer {
+      height: 60px;
+      padding: 0 26px;
+      border-top: 1px solid var(--border-subtle);
+      background: rgba(13, 13, 12, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      z-index: 5;
+    }
+
+    .footer-note {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .footer-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 9px 16px;
+      border-radius: 9px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition:
+        background 0.18s var(--ease-smooth),
+        border-color 0.18s,
+        color 0.18s,
+        transform 0.14s var(--ease-out-expo),
+        box-shadow 0.2s;
+      user-select: none;
+    }
+
+    .btn:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    .btn-ghost {
+      background: rgba(255, 247, 235, 0.04);
+      border: 1px solid var(--border-medium);
+      color: var(--text-secondary);
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      background: rgba(255, 247, 235, 0.08);
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    .btn-primary {
+      background: var(--ember);
+      border: 1px solid rgba(255, 224, 200, 0.25);
+      color: #160c05;
+      padding: 9px 20px;
+      box-shadow:
+        0 1px 0 inset rgba(255, 255, 255, 0.25),
+        0 6px 20px rgba(229, 114, 49, 0.28);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--ember-hover);
+      box-shadow:
+        0 1px 0 inset rgba(255, 255, 255, 0.3),
+        0 8px 24px rgba(229, 114, 49, 0.38);
+    }
+
+    .btn-primary.success {
+      background: var(--moss);
+      color: #07140c;
+      box-shadow:
+        0 1px 0 inset rgba(255, 255, 255, 0.28),
+        0 6px 20px rgba(76, 175, 117, 0.26);
+    }
+
+    .btn-primary.success:hover:not(:disabled) {
+      background: #59be82;
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    @media (max-width: 760px) {
+      .installer-window { height: auto; min-height: 580px; }
+      .shell { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+      .screen { position: relative; display: none; }
+      .screen.active { display: flex; }
+      .bento-grid { grid-template-columns: 1fr; }
+      .bento-card.wide { flex-direction: column; align-items: flex-start; }
+      .core-chips { justify-content: flex-start; max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Главное окно установщика -->
+  <div class="installer-window" id="installer-window">
+    <!-- Тонкий шум без base64 -->
+    <svg class="window-grain" aria-hidden="true">
+      <filter id="craft-grain">
+        <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" stitchTiles="stitch" />
+      </filter>
+      <rect width="100%" height="100%" filter="url(#craft-grain)" />
+    </svg>
+
+    <!-- Кастомный TopBar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <!-- АГЕНТУ: заменить содержимое всех [data-brand-logo] на реальный ассет логотипа CraftSphere -->
+        <div class="topbar-logo-slot" data-brand-logo="sm"></div>
+        <span class="topbar-title">CraftSphere Setup</span>
+        <span class="topbar-sep">/</span>
+        <span class="topbar-sub">v1.4.0-stable • win-x64</span>
+      </div>
+      <div class="win-controls">
+        <button class="win-btn" title="Свернуть" aria-label="Свернуть" onclick="sendIpc({cmd:'minimize'})">
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M2 6h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        </button>
+        <button class="win-btn close" title="Закрыть" aria-label="Закрыть" onclick="sendIpc({cmd:'close'})">
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="shell">
+      <!-- ЛЕВЫЙ САЙДБАР -->
+      <aside class="sidebar">
+        <div>
+          <div class="sidebar-brand">
+            <div class="brand-logo-box" data-brand-logo="md"></div>
+            <div class="brand-meta">
+              <div class="brand-name">CraftSphere</div>
+              <div class="brand-ver-row">
+                <span class="ver-pill">v1.4.0</span>
+                <span class="arch-tag">x64</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- ИСПРАВЛЕННЫЙ ВЕРТИКАЛЬНЫЙ СТЕППЕР (линии строго между кружками) -->
+          <nav class="stepper" aria-label="Этапы установки">
+            <div class="stepper-row active" id="nav-1">
+              <div class="step-rail">
+                <div class="step-node">
+                  <span class="step-num">1</span>
+                  <svg class="step-check" viewBox="0 0 14 14" fill="none">
+                    <path d="M2.8 7.3L5.6 10.1L11.2 4.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+                <div class="step-connector"><div class="step-connector-fill"></div></div>
+              </div>
+              <div class="step-text">
+                <span class="step-title">Обзор</span>
+                <span class="step-desc">Возможности и сборка</span>
+              </div>
+            </div>
+
+            <div class="stepper-row" id="nav-2">
+              <div class="step-rail">
+                <div class="step-node">
+                  <span class="step-num">2</span>
+                  <svg class="step-check" viewBox="0 0 14 14" fill="none">
+                    <path d="M2.8 7.3L5.6 10.1L11.2 4.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+                <div class="step-connector"><div class="step-connector-fill"></div></div>
+              </div>
+              <div class="step-text">
+                <span class="step-title">Параметры</span>
+                <span class="step-desc">Каталог и компоненты</span>
+              </div>
+            </div>
+
+            <div class="stepper-row" id="nav-3">
+              <div class="step-rail">
+                <div class="step-node">
+                  <span class="step-num">3</span>
+                  <svg class="step-check" viewBox="0 0 14 14" fill="none">
+                    <path d="M2.8 7.3L5.6 10.1L11.2 4.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+                <div class="step-connector"><div class="step-connector-fill"></div></div>
+              </div>
+              <div class="step-text">
+                <span class="step-title">Установка</span>
+                <span class="step-desc">Развёртывание модулей</span>
+              </div>
+            </div>
+
+            <div class="stepper-row" id="nav-4">
+              <div class="step-rail">
+                <div class="step-node">
+                  <span class="step-num">4</span>
+                  <svg class="step-check" viewBox="0 0 14 14" fill="none">
+                    <path d="M2.8 7.3L5.6 10.1L11.2 4.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+                <div class="step-connector"><div class="step-connector-fill"></div></div>
+              </div>
+              <div class="step-text">
+                <span class="step-title">Готово</span>
+                <span class="step-desc">Запуск CraftSphere</span>
+              </div>
+            </div>
+          </nav>
+        </div>
+
+        <div class="sidebar-specs">
+          <div class="spec-line">
+            <span>Движок</span>
+            <span class="spec-val">Rust + Fastify</span>
+          </div>
+          <div class="spec-line">
+            <span>Размер</span>
+            <span class="spec-val" id="sidebar-size">~750 МБ</span>
+          </div>
+          <div class="spec-line">
+            <span>Статус</span>
+            <span class="spec-val live"><span class="spec-dot"></span>Подписан</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- ПРАВАЯ РАБОЧАЯ ОБЛАСТЬ -->
+      <main class="workspace">
+        <div class="stage-container">
+
+          <!-- ==========================================
+               ШАГ 1: ПЕРЕРАБОТАННЫЙ ЭКРАН «ОБЗОР»
+               ========================================== -->
+          <section class="screen active" id="screen-1">
+            <div class="overview-hero stagger" style="--i:0">
+              <div class="hero-main">
+                <div class="hero-logo-plinth" data-brand-logo="lg"></div>
+                <div>
+                  <div class="hero-kicker">
+                    <span class="kicker-dot"></span>
+                    STABLE RELEASE • 1.4.0
+                  </div>
+                  <h1 class="hero-title">CraftSphere Studio</h1>
+                  <p class="hero-subtitle">
+                    Локальная студия для запуска, настройки и публикации серверов Minecraft без лишней рутины.
+                  </p>
+                </div>
+              </div>
+
+              <div class="hero-telemetry">
+                <div class="tel-row">
+                  <span class="tel-k">CORE</span>
+                  <span class="tel-v accent">Rust + Fastify</span>
+                </div>
+                <div class="tel-row">
+                  <span class="tel-k">NET</span>
+                  <span class="tel-v">Playit • LAN</span>
+                </div>
+                <div class="tel-row">
+                  <span class="tel-k">JAVA</span>
+                  <span class="tel-v">8 / 17 / 21</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="bento-grid">
+              <!-- Широкая верхняя Bento-карточка -->
+              <article class="bento-card wide stagger" style="--i:1">
+                <div class="bento-wide-left">
+                  <div class="bento-head">
+                    <div class="bento-icon">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+                        <path d="M2 17l10 5 10-5"/>
+                        <path d="M2 12l10 5 10-5"/>
+                      </svg>
+                    </div>
+                    <h2 class="bento-title">7 серверных ядер и моды в 1 клик</h2>
+                  </div>
+                  <p class="bento-text">
+                    Создание мира, автоматическая загрузка актуальных билдов и установка плагинов/модов без ручного поиска совместимых версий.
+                  </p>
+                </div>
+                <div class="core-chips">
+                  <span class="core-chip highlight">Paper</span>
+                  <span class="core-chip highlight">Purpur</span>
+                  <span class="core-chip">Fabric</span>
+                  <span class="core-chip">NeoForge</span>
+                  <span class="core-chip">Forge</span>
+                  <span class="core-chip">Spigot</span>
+                  <span class="core-chip">Vanilla</span>
+                </div>
+              </article>
+
+              <!-- Нижняя левая карточка -->
+              <article class="bento-card stagger" style="--i:2">
+                <div style="display:flex; flex-direction:column; gap:8px;">
+                  <div class="bento-head">
+                    <div class="bento-icon moss">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="6" cy="18" r="3"/>
+                        <circle cx="18" cy="6" r="3"/>
+                        <path d="M8.6 16.5L15.4 7.5"/>
+                        <circle cx="18" cy="18" r="2.5"/>
+                        <path d="M9 18h6.5"/>
+                      </svg>
+                    </div>
+                    <h2 class="bento-title">Туннели без роутера</h2>
+                  </div>
+                  <p class="bento-text">
+                    Открывайте доступ друзьям за секунды: встроенный агент Playit.gg, поддержка ZeroTier, UPnP и локальной сети.
+                  </p>
+                </div>
+                <div class="mini-pills">
+                  <span class="mini-pill"><span class="dot-moss"></span>Playit.gg</span>
+                  <span class="mini-pill">ZeroTier</span>
+                  <span class="mini-pill">UPnP / LAN</span>
+                </div>
+              </article>
+
+              <!-- Нижняя правая карточка -->
+              <article class="bento-card stagger" style="--i:3">
+                <div style="display:flex; flex-direction:column; gap:8px;">
+                  <div class="bento-head">
+                    <div class="bento-icon">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="4" y="4" width="16" height="16" rx="3"/>
+                        <path d="M9 9h6v6H9z"/>
+                        <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 15h3M1 9h3M1 15h3"/>
+                      </svg>
+                    </div>
+                    <h2 class="bento-title">Умный менеджер Java</h2>
+                  </div>
+                  <p class="bento-text">
+                    Автоматический подбор и изолированная загрузка нужной версии Eclipse Adoptium под выбранное ядро Minecraft.
+                  </p>
+                </div>
+                <div class="mini-pills">
+                  <span class="mini-pill">JDK 8</span>
+                  <span class="mini-pill">JDK 17</span>
+                  <span class="mini-pill jdk-active">JDK 21 LTS</span>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <!-- ==========================================
+               ШАГ 2: ПАРАМЕТРЫ УСТАНОВКИ
+               ========================================== -->
+          <section class="screen" id="screen-2">
+            <div class="screen-header stagger" style="--i:0">
+              <h2 class="screen-title">Параметры установки</h2>
+              <p class="screen-sub">Укажите папку назначения и дополнительные компоненты перед распаковкой.</p>
+            </div>
+
+            <div class="panel stagger" style="--i:1">
+              <div class="field-head">
+                <span class="field-label">Каталог установки</span>
+                <div class="preset-pills">
+                  <button type="button" class="preset-pill active" onclick="setInstallPath('C:\\Program Files\\CraftSphere', this)">Program Files</button>
+                  <button type="button" class="preset-pill" onclick="setInstallPath('D:\\Games\\CraftSphere', this)">Диск D:</button>
+                  <button type="button" class="preset-pill" onclick="setInstallPath('%LOCALAPPDATA%\\CraftSphere', this)">Только я</button>
+                </div>
+              </div>
+
+              <div class="path-row">
+                <input class="path-input" id="install-path" value="__DEFAULT_INSTALL_DIR__" />
+                <button type="button" class="btn btn-ghost" onclick="sendIpc({cmd:'browse_dir'})">Обзор…</button>
+              </div>
+
+              <div class="disk-meter">
+                <div class="disk-meta">
+                  <span>Потребуется: <strong id="req-size-label">750 МБ</strong></span>
+                  <span>Свободно на диске: <strong>148.4 ГБ</strong></span>
+                </div>
+                <div class="disk-bar">
+                  <div class="disk-used"></div>
+                  <div class="disk-app" id="disk-app-fill"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="options-list stagger" style="--i:2">
+              <label class="option-item checked" id="opt-desktop-row">
+                <div class="option-copy">
+                  <strong>Создать ярлык на рабочем столе</strong>
+                  <span>Быстрый запуск CraftSphere 1.4.0 прямо с рабочего стола</span>
+                </div>
+                <span class="switch">
+                  <input type="checkbox" id="opt-desktop" checked onchange="syncOptions()" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </span>
+              </label>
+
+              <label class="option-item checked" id="opt-startmenu-row">
+                <div class="option-copy">
+                  <strong>Добавить в меню «Пуск» и поиск Windows</strong>
+                  <span>Регистрация приложения и системного деинсталлятора</span>
+                </div>
+                <span class="switch">
+                  <input type="checkbox" id="opt-startmenu" checked onchange="syncOptions()" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </span>
+              </label>
+
+              <label class="option-item" id="opt-radmin-row">
+                <div class="option-copy">
+                  <strong>
+                    Установить базовый Radmin VPN
+                    <span class="opt-size-tag">+45 МБ</span>
+                  </strong>
+                  <span>Опционально — для приватных LAN-комнат без регистрации и проброса портов</span>
+                </div>
+                <span class="switch">
+                  <input type="checkbox" id="opt-radmin" onchange="syncOptions()" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </span>
+              </label>
+            </div>
+          </section>
+
+          <!-- ==========================================
+               ШАГ 3: УСТАНОВКА (С МЕДЛЕННЫМ КОНВЕЙЕРОМ ЭТАПОВ)
+               ========================================== -->
+          <section class="screen" id="screen-3">
+            <div class="install-top stagger" style="--i:0">
+              <!-- Изометрическая воксельная сборка -->
+              <div class="voxel-box" aria-hidden="true">
+                <svg class="voxel-svg" viewBox="0 0 64 64" fill="none">
+                  <!-- Слой 1 (основание) -->
+                  <g class="voxel-piece" data-voxel="0">
+                    <polygon points="32,48 16,40 32,32 48,40" fill="#2c2924" stroke="#4a443c" stroke-width="1"/>
+                    <polygon points="16,40 32,48 32,56 16,48" fill="#1d1b18" stroke="#3c3730" stroke-width="1"/>
+                    <polygon points="48,40 32,48 32,56 48,48" fill="#24211d" stroke="#3c3730" stroke-width="1"/>
+                  </g>
+                  <!-- Слой 2 (левый блок) -->
+                  <g class="voxel-piece" data-voxel="1">
+                    <polygon points="24,36 12,30 24,24 36,30" fill="#3a342c" stroke="#5c5347" stroke-width="1"/>
+                    <polygon points="12,30 24,36 24,44 12,38" fill="#26221d" stroke="#4a4339" stroke-width="1"/>
+                    <polygon points="36,30 24,36 24,44 36,38" fill="#302b24" stroke="#4a4339" stroke-width="1"/>
+                  </g>
+                  <!-- Слой 3 (правый блок) -->
+                  <g class="voxel-piece" data-voxel="2">
+                    <polygon points="40,36 28,30 40,24 52,30" fill="#3f382f" stroke="#665b4d" stroke-width="1"/>
+                    <polygon points="28,30 40,36 40,44 28,38" fill="#292520" stroke="#4d453b" stroke-width="1"/>
+                    <polygon points="52,30 40,36 40,44 52,38" fill="#353028" stroke="#4d453b" stroke-width="1"/>
+                  </g>
+                  <!-- Слой 4 (центральный узел мох) -->
+                  <g class="voxel-piece" data-voxel="3">
+                    <polygon points="32,30 20,24 32,18 44,24" fill="#3d8f5f" stroke="#69ca90" stroke-width="1"/>
+                    <polygon points="20,24 32,30 32,38 20,32" fill="#275c3d" stroke="#4caf75" stroke-width="1"/>
+                    <polygon points="44,24 32,30 32,38 44,32" fill="#31754e" stroke="#4caf75" stroke-width="1"/>
+                  </g>
+                  <!-- Слой 5 (вершина Craft Ember) -->
+                  <g class="voxel-piece" data-voxel="4">
+                    <polygon points="32,20 20,14 32,8 44,14" fill="#f08749" stroke="#ffbd94" stroke-width="1"/>
+                    <polygon points="20,14 32,20 32,28 20,22" fill="#b8541c" stroke="#e57231" stroke-width="1"/>
+                    <polygon points="44,14 32,20 32,28 44,22" fill="#d96726" stroke="#e57231" stroke-width="1"/>
+                  </g>
+                </svg>
+              </div>
+
+              <div class="install-progress-col">
+                <div class="install-head-row">
+                  <div>
+                    <div class="install-heading">Установка CraftSphere 1.4.0</div>
+                    <div class="install-stage-counter" id="stage-counter">Этап 1 из 14 • Подготовка</div>
+                  </div>
+                  <div class="install-pct"><span id="total-pct-num" style="font-size:inherit;color:inherit;margin:0;">0</span><span>%</span></div>
+                </div>
+
+                <div class="progress-track">
+                  <div class="progress-fill" id="total-progress-fill"></div>
+                </div>
+
+                <div class="install-file-line">
+                  <span class="install-file-path" id="current-file-path">Инициализация установщика…</span>
+                  <span class="install-speed" id="install-speed">0.0 МБ/с</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Плавная вертикальная лента этапов -->
+            <div class="pipeline-shell stagger" style="--i:1">
+              <div class="pipeline-header">
+                <span>ЖУРНАЛ РАЗВЁРТЫВАНИЯ</span>
+                <span id="pipeline-summary">0 / 14 выполнено</span>
+              </div>
+              <div class="pipeline-viewport" id="pipeline-viewport">
+                <div class="pipeline-track" id="pipeline-track">
+                  <!-- Заполняется динамически из JS -->
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==========================================
+               ШАГ 4: ГОТОВО
+               ========================================== -->
+          <section class="screen" id="screen-4">
+            <div class="finish-wrap">
+              <canvas id="confetti-canvas"></canvas>
+
+              <div class="finish-badge-wrap stagger" style="--i:0">
+                <svg class="finish-ring-svg" viewBox="0 0 68 68">
+                  <circle class="finish-ring-bg" cx="34" cy="34" r="30" />
+                  <circle class="finish-ring-arc" cx="34" cy="34" r="30" />
+                </svg>
+                <svg class="finish-check-svg" viewBox="0 0 28 28">
+                  <path class="finish-check-path" d="M6.5 14.5L11.8 19.6L21.8 9" />
+                </svg>
+              </div>
+
+              <div class="stagger" style="--i:1">
+                <h2 class="finish-title">CraftSphere 1.4.0 установлен</h2>
+                <p class="finish-desc">
+                  Ядро, агент Playit.gg и менеджер Java готовы к работе. Можно запускать студию и создавать первый сервер.
+                </p>
+              </div>
+
+              <div class="summary-strip stagger" style="--i:2">
+                <span class="sum-k">Каталог</span>
+                <span class="sum-v" id="sum-path">C:\Program Files\CraftSphere</span>
+                <span class="sum-k">Компоненты</span>
+                <span class="sum-v" id="sum-components">Ядро • Playit.gg • Java Manager</span>
+                <span class="sum-k">Ярлыки</span>
+                <span class="sum-v" id="sum-shortcuts">Рабочий стол, Меню «Пуск»</span>
+              </div>
+
+              <label class="option-item checked launch-toggle stagger" style="--i:3" id="opt-launch-row">
+                <div class="option-copy">
+                  <strong>Запустить CraftSphere 1.4.0 сейчас</strong>
+                  <span>Открыть панель управления сразу после закрытия установщика</span>
+                </div>
+                <span class="switch">
+                  <input type="checkbox" id="opt-launch" checked onchange="syncOptions()" />
+                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                </span>
+              </label>
+            </div>
+          </section>
+        </div>
+
+        <!-- Оверлей запуска приложения (для превью финальной кнопки) -->
+        <div class="launch-overlay" id="launch-overlay">
+          <div class="launch-logo-pulse" data-brand-logo="lg"></div>
+          <div style="font-size:15px; font-weight:600;">Запуск CraftSphere 1.4.0…</div>
+          <div style="font-family:'JetBrains Mono',monospace; font-size:11.5px; color:var(--text-muted);">
+            Инициализация локального узла Fastify
+          </div>
+          <button class="btn btn-ghost" style="margin-top:8px;" onclick="closeLaunchOverlay()">Вернуться в превью</button>
+        </div>
+
+        <!-- Нижний футер -->
+        <footer class="footer">
+          <span class="footer-note" id="footer-note">Шаг 1 из 4 • Готов к установке</span>
+          <div class="footer-actions">
+            <button type="button" class="btn btn-ghost" id="btn-back" onclick="prevStep()" style="display:none;">
+              ← Назад
+            </button>
+            <button type="button" class="btn btn-ghost" id="btn-cancel" onclick="sendIpc({cmd:'close'})">
+              Отмена
+            </button>
+            <button type="button" class="btn btn-primary" id="btn-next" onclick="handleNext()">
+              Продолжить →
+            </button>
+          </div>
+        </footer>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    /* ============================================================
+       ЛОГОТИП-ЗАГЛУШКА (АГЕНТУ: заменить на настоящий файл логотипа)
+       Можно также протестировать реальный PNG/SVG через кнопку
+       "↑ Тест логотипа" в верхней панели превью.
+       ============================================================ */
+    const DEFAULT_LOGO_SVG = `
+      <svg viewBox="0 0 48 48" width="100%" height="100%" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="CraftSphere Logo">
+        <rect width="48" height="48" rx="10" fill="transparent"/>
+        <!-- Изометрическая сфера-кристалл CraftSphere (placeholder для реального логотипа) -->
+        <path d="M24 7L39 15.6V32.4L24 41L9 32.4V15.6L24 7Z" stroke="#e57231" stroke-width="2.2" fill="rgba(229,114,49,0.09)"/>
+        <path d="M24 7V24M24 24L39 15.6M24 24L9 15.6" stroke="rgba(244,239,232,0.45)" stroke-width="1.6"/>
+        <path d="M24 24V41" stroke="#e57231" stroke-width="2"/>
+        <circle cx="24" cy="24" r="4.2" fill="#e57231" stroke="#161513" stroke-width="1.5"/>
+      </svg>
+    `;
+
+    function renderBrandLogos(customDataUrl) {
+      document.querySelectorAll('[data-brand-logo]').forEach((slot) => {
+        if (customDataUrl) {
+          slot.innerHTML = `<img src="${customDataUrl}" alt="CraftSphere" style="padding: 4px;" />`;
+        } else {
+          const pad = slot.dataset.brandLogo === 'sm' ? '2px' : '6px';
+          slot.innerHTML = `<div style="width:100%;height:100%;padding:${pad};display:grid;place-items:center;">${DEFAULT_LOGO_SVG}</div>`;
+        }
+      });
+    }
+
+    function handleLogoUpload(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => renderBrandLogos(e.target.result);
+      reader.readAsDataURL(file);
+    }
+
+    /* ============================================================
+       SPOTLIGHT-ПОДСВЕТКА НА BENTO-КАРТОЧКАХ (ЭКРАН 1)
+       ============================================================ */
+    document.querySelectorAll('.bento-card').forEach((card) => {
+      card.addEventListener('mousemove', (e) => {
+        const rect = card.getBoundingClientRect();
+        card.style.setProperty('--mx', (e.clientX - rect.left) + 'px');
+        card.style.setProperty('--my', (e.clientY - rect.top) + 'px');
+      });
+    });
+
+    /* ============================================================
+       СОСТОЯНИЕ И НАВИГАЦИЯ ПО ШАГАМ
+       ============================================================ */
+    let currentStep = 1;
+    const PATH_PRESETS = [
+      'C:\\Program Files\\CraftSphere',
+      'D:\\Games\\CraftSphere',
+      '%LOCALAPPDATA%\\CraftSphere'
+    ];
+    let pathCycleIndex = 0;
+
+    function setInstallPath(val, pillEl) {
+      document.getElementById('install-path').value = val;
+      document.querySelectorAll('.preset-pill').forEach((p) => p.classList.remove('active'));
+      if (pillEl) pillEl.classList.add('active');
+      syncSummary();
+    }
+
+    function cyclePath() {
+      pathCycleIndex = (pathCycleIndex + 1) % PATH_PRESETS.length;
+      const pills = document.querySelectorAll('.preset-pill');
+      setInstallPath(PATH_PRESETS[pathCycleIndex], pills[pathCycleIndex]);
+    }
+
+    function syncOptions() {
+      const desktop = document.getElementById('opt-desktop').checked;
+      const startmenu = document.getElementById('opt-startmenu').checked;
+      const radmin = document.getElementById('opt-radmin').checked;
+      const launch = document.getElementById('opt-launch').checked;
+
+      document.getElementById('opt-desktop-row').classList.toggle('checked', desktop);
+      document.getElementById('opt-startmenu-row').classList.toggle('checked', startmenu);
+      document.getElementById('opt-radmin-row').classList.toggle('checked', radmin);
+      document.getElementById('opt-launch-row').classList.toggle('checked', launch);
+
+      const totalMb = radmin ? 795 : 750;
+      document.getElementById('req-size-label').textContent = totalMb + ' МБ';
+      document.getElementById('sidebar-size').textContent = '~' + totalMb + ' МБ';
+      document.getElementById('disk-app-fill').classList.toggle('with-vpn', radmin);
+
+      syncSummary();
+    }
+
+    function syncSummary() {
+      const pathVal = document.getElementById('install-path').value.trim() || 'C:\\Program Files\\CraftSphere';
+      const desktop = document.getElementById('opt-desktop').checked;
+      const startmenu = document.getElementById('opt-startmenu').checked;
+      const radmin = document.getElementById('opt-radmin').checked;
+
+      document.getElementById('sum-path').textContent = pathVal;
+      document.getElementById('sum-components').textContent = radmin
+        ? 'Ядро • Playit.gg • Java • Radmin VPN'
+        : 'Ядро • Playit.gg • Java Manager';
+
+      const sc = [];
+      if (desktop) sc.push('Рабочий стол');
+      if (startmenu) sc.push('Меню «Пуск»');
+      document.getElementById('sum-shortcuts').textContent = sc.length ? sc.join(', ') : 'Не созданы';
+    }
+
+    function goStep(step) {
+      if (step < 1 || step > 4) return;
+      const prev = currentStep;
+      currentStep = step;
+
+      // Экраны
+      for (let i = 1; i <= 4; i++) {
+        const el = document.getElementById('screen-' + i);
+        el.classList.remove('active', 'leaving-up');
+        if (i === step) {
+          el.classList.add('active');
+        } else if (i === prev && step > prev) {
+          el.classList.add('leaving-up');
+        }
+      }
+
+      // Превью-вкладки
+      document.querySelectorAll('.preview-btn[data-tab]').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.tab) === step);
+      });
+
+      // Левый степпер (строгая логика done / active)
+      for (let i = 1; i <= 4; i++) {
+        const nav = document.getElementById('nav-' + i);
+        nav.classList.remove('active', 'done');
+        if (i < step) nav.classList.add('done');
+        else if (i === step) nav.classList.add('active');
+      }
+
+      // Футер
+      const btnBack = document.getElementById('btn-back');
+      const btnCancel = document.getElementById('btn-cancel');
+      const btnNext = document.getElementById('btn-next');
+      const note = document.getElementById('footer-note');
+
+      btnNext.classList.remove('success');
+      btnNext.disabled = false;
+
+      if (step === 1) {
+        stopInstallSim();
+        btnBack.style.display = 'none';
+        btnCancel.style.display = 'inline-flex';
+        btnNext.textContent = 'Настроить установку →';
+        note.textContent = 'Шаг 1 из 4 • Готов к установке';
+      } else if (step === 2) {
+        stopInstallSim();
+        btnBack.style.display = 'inline-flex';
+        btnCancel.style.display = 'inline-flex';
+        btnNext.textContent = 'Установить CraftSphere →';
+        note.textContent = 'Шаг 2 из 4 • Выбор пути и опций';
+      } else if (step === 3) {
+        btnBack.style.display = 'none';
+        btnCancel.style.display = 'inline-flex';
+        btnNext.textContent = 'Идёт установка…';
+        btnNext.disabled = true;
+        note.textContent = 'Шаг 3 из 4 • Выполняется развёртывание';
+        startInstallSim();
+      } else if (step === 4) {
+        stopInstallSim();
+        syncSummary();
+        btnBack.style.display = 'none';
+        btnCancel.style.display = 'none';
+        btnNext.classList.add('success');
+        btnNext.textContent = 'Запустить CraftSphere';
+        note.textContent = 'Шаг 4 из 4 • Установка завершена';
+        fireConfetti();
+      }
+    }
+
+    function prevStep() {
+      if (currentStep > 1) goStep(currentStep - 1);
+    }
+
+    function handleNext() {
+      if (currentStep === 1) goStep(2);
+      else if (currentStep === 2) goStep(3);
+      else if (currentStep === 4) {
+        if (document.getElementById('opt-launch').checked) {
+          document.getElementById('launch-overlay').classList.add('show');
+        } else {
+          goStep(1);
+        }
+      }
+    }
+
+    function closeLaunchOverlay() {
+      document.getElementById('launch-overlay').classList.remove('show');
+      goStep(1);
+    }
+
+    /* ============================================================
+       ЭКРАН 3: 14–15 РЕАЛЬНЫХ ЭТАПОВ + МЕДЛЕННЫЙ КОНВЕЙЕР ВВЕРХ
+       ============================================================ */
+    const BASE_STAGES = [
+      {
+        title: 'Проверка окружения, ОС и прав доступа',
+        weight: 4,
+        file: 'system\\preflight\\win32-privileges.check',
+        speed: '—'
+      },
+      {
+        title: 'Проверка свободного места и подготовка каталога',
+        weight: 4,
+        file: 'C:\\Program Files\\CraftSphere\\.staging\\manifest.json',
+        speed: '—'
+      },
+      {
+        title: 'Проверка и остановка активных процессов CraftSphere',
+        weight: 4,
+        file: 'system\\proc\\craftsphere-daemon.lock',
+        speed: '—'
+      },
+      {
+        title: 'Распаковка ядра Rust и системных библиотек',
+        weight: 13,
+        file: 'core\\bin\\craftsphere-engine.exe',
+        speed: '84.2 МБ/с'
+      },
+      {
+        title: 'Установка backend-сервера Fastify и зависимостей',
+        weight: 11,
+        file: 'resources\\app\\backend\\dist\\server-manager.js',
+        speed: '69.5 МБ/с'
+      },
+      {
+        title: 'Деплой интерфейса CraftSphere Studio',
+        weight: 10,
+        file: 'resources\\app\\renderer\\assets\\studio-bundle.js',
+        speed: '76.1 МБ/с'
+      },
+      {
+        title: 'Интеграция агента Playit.gg',
+        weight: 8,
+        file: 'network\\playit\\playit-agent-win64.exe',
+        speed: '58.4 МБ/с'
+      },
+      {
+        title: 'Настройка сетевых модулей (ZeroTier / UPnP / LAN)',
+        weight: 7,
+        file: 'network\\modules\\upnp-nat-mapper.node',
+        speed: '42.8 МБ/с'
+      },
+      {
+        title: 'Инициализация менеджера Java 8 / 17 / 21 (Adoptium)',
+        weight: 9,
+        file: 'runtime\\java-manager\\adoptium-catalog.json',
+        speed: '51.0 МБ/с'
+      },
+      {
+        title: 'Загрузка профилей ядер (Paper, Purpur, Fabric, Forge, NeoForge)',
+        weight: 8,
+        file: 'profiles\\cores\\minecraft-loaders.db',
+        speed: '63.7 МБ/с'
+      },
+      {
+        title: 'Инициализация локальной БД и базовых конфигураций',
+        weight: 6,
+        file: 'data\\sqlite\\craftsphere-state.sqlite',
+        speed: '31.4 МБ/с'
+      },
+      {
+        title: 'Установка сетевого драйвера Radmin VPN',
+        weight: 7,
+        file: 'optional\\radmin-vpn\\rvpn-adapter-x64.msi',
+        speed: '47.9 МБ/с',
+        optionalRadmin: true
+      },
+      {
+        title: 'Регистрация приложения и деинсталлятора в Windows',
+        weight: 5,
+        file: 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\CraftSphere',
+        speed: '—'
+      },
+      {
+        title: 'Создание ярлыков и системных ассоциаций',
+        weight: 5,
+        file: 'Desktop\\CraftSphere 1.4.0.lnk',
+        speed: '—'
+      },
+      {
+        title: 'Финальная проверка целостности файлов',
+        weight: 6,
+        file: 'integrity\\sha256-checksums.verified',
+        speed: '112.0 МБ/с'
+      }
+    ];
+
+    let activeStages = [];
+    let simRaf = null;
+    let simPaused = false;
+    let simElapsedMs = 0;
+    let simLastTs = null;
+    const SIM_TOTAL_MS = 16500; // Спокойный, читаемый темп конвейера (~16.5 сек)
+    let lastActiveIdx = -1;
+
+    function buildActiveStages() {
+      const includeRadmin = document.getElementById('opt-radmin').checked;
+      const filtered = BASE_STAGES.filter((s) => !s.optionalRadmin || includeRadmin);
+      const totalWeight = filtered.reduce((acc, s) => acc + s.weight, 0);
+      let cursor = 0;
+      activeStages = filtered.map((s) => {
+        const start = cursor / totalWeight;
+        cursor += s.weight;
+        const end = cursor / totalWeight;
+        return { ...s, start, end };
+      });
+    }
+
+    function renderPipelineDOM() {
+      const track = document.getElementById('pipeline-track');
+      track.innerHTML = '';
+      activeStages.forEach((stage, idx) => {
+        const row = document.createElement('div');
+        row.className = 'pipe-item pending';
+        row.id = 'pipe-item-' + idx;
+        row.innerHTML = `
+          <div class="pipe-left">
+            <div class="pipe-icon" id="pipe-icon-${idx}">
+              <span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:0.5;"></span>
+            </div>
+            <span class="pipe-name">${stage.title}</span>
+          </div>
+          <span class="pipe-status" id="pipe-status-${idx}">Ожидание</span>
+        `;
+        track.appendChild(row);
+      });
+      track.style.transform = 'translateY(0px)';
+      lastActiveIdx = -1;
+    }
+
+    function updatePipelineVisuals(progress01) {
+      const total = activeStages.length;
+      const pct = Math.min(100, Math.round(progress01 * 100));
+
+      document.getElementById('total-pct-num').textContent = pct;
+      document.getElementById('total-progress-fill').style.width = (progress01 * 100).toFixed(2) + '%';
+
+      // Обновление 5 изометрических воксельных блоков по мере прогресса
+      document.querySelectorAll('.voxel-piece').forEach((piece) => {
+        const idx = Number(piece.dataset.voxel);
+        const threshold = (idx + 0.5) / 5;
+        piece.classList.toggle('lit', progress01 >= threshold * 0.85);
+      });
+
+      let currentIdx = total - 1;
+      let doneCount = 0;
+
+      for (let i = 0; i < total; i++) {
+        const st = activeStages[i];
+        const row = document.getElementById('pipe-item-' + i);
+        const icon = document.getElementById('pipe-icon-' + i);
+        const status = document.getElementById('pipe-status-' + i);
+        if (!row) continue;
+
+        if (progress01 >= st.end || (progress01 >= 1 && i === total - 1)) {
+          doneCount++;
+          if (!row.classList.contains('done')) {
+            row.className = 'pipe-item done';
+            icon.innerHTML = `
+              <svg width="11" height="11" viewBox="0 0 14 14" fill="none">
+                <path d="M2.6 7.4L5.5 10.2L11.4 4.1" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>`;
+            status.textContent = 'Готово';
+          }
+        } else if (progress01 >= st.start && progress01 < st.end) {
+          currentIdx = i;
+          const localPct = Math.max(1, Math.min(99, Math.round(((progress01 - st.start) / (st.end - st.start)) * 100)));
+          if (!row.classList.contains('active')) {
+            row.className = 'pipe-item active';
+            icon.innerHTML = `<div class="pipe-spinner"></div>`;
+          }
+          status.textContent = localPct + '%';
+        } else {
+          if (!row.classList.contains('pending')) {
+            row.className = 'pipe-item pending';
+            icon.innerHTML = `<span style="width:5px;height:5px;border-radius:50%;background:currentColor;opacity:0.5;"></span>`;
+            status.textContent = 'Ожидание';
+          }
+        }
+      }
+
+      const activeStage = activeStages[currentIdx];
+      document.getElementById('stage-counter').textContent =
+        `Этап ${Math.min(currentIdx + 1, total)} из ${total} • ${doneCount === total ? 'Завершено' : 'Выполняется'}`;
+      document.getElementById('pipeline-summary').textContent = `${doneCount} / ${total} выполнено`;
+      document.getElementById('current-file-path').textContent =
+        doneCount === total ? 'Все модули успешно развёрнуты' : 'Распаковка: ' + activeStage.file;
+      document.getElementById('install-speed').textContent = doneCount === total ? 'Готово' : activeStage.speed;
+
+      // ПЛАВНЫЙ СДВИГ КОНВЕЙЕРА ВВЕРХ:
+      // Держим активный элемент на 2-й видимой позиции (1 выполненный сверху уходит вверх, снизу выезжают новые)
+      if (currentIdx !== lastActiveIdx) {
+        lastActiveIdx = currentIdx;
+        const ROW_PITCH = 50; // 44px высота строки + 6px gap
+        const viewport = document.getElementById('pipeline-viewport');
+        const track = document.getElementById('pipeline-track');
+        const maxShift = Math.max(0, total * ROW_PITCH - viewport.clientHeight + 28);
+        const desiredShift = Math.max(0, (currentIdx - 1) * ROW_PITCH);
+        const shiftY = Math.min(desiredShift, maxShift);
+        track.style.transform = `translateY(-${shiftY}px)`;
+      }
+    }
+
+    function simTick(ts) {
+      if (currentStep !== 3) return;
+      if (simLastTs === null) simLastTs = ts;
+      const dt = ts - simLastTs;
+      simLastTs = ts;
+
+      if (!simPaused) {
+        simElapsedMs = Math.min(SIM_TOTAL_MS, simElapsedMs + dt);
+        const progress = simElapsedMs / SIM_TOTAL_MS;
+        updatePipelineVisuals(progress);
+
+        if (progress >= 1) {
+          simRaf = null;
+          setTimeout(() => {
+            if (currentStep === 3) goStep(4);
+          }, 750);
+          return;
+        }
+      }
+      simRaf = requestAnimationFrame(simTick);
+    }
+
+    function startInstallSim() {
+      stopInstallSim();
+      buildActiveStages();
+      renderPipelineDOM();
+      simElapsedMs = 0;
+      simLastTs = null;
+      simPaused = false;
+      document.getElementById('btn-sim-toggle').textContent = '❚❚ Пауза';
+      updatePipelineVisuals(0.005);
+      simRaf = requestAnimationFrame(simTick);
+    }
+
+    function stopInstallSim() {
+      if (simRaf) {
+        cancelAnimationFrame(simRaf);
+        simRaf = null;
+      }
+    }
+
+    function toggleInstallSim() {
+      if (currentStep !== 3) {
+        goStep(3);
+        return;
+      }
+      simPaused = !simPaused;
+      document.getElementById('btn-sim-toggle').textContent = simPaused ? '▶ Продолжить' : '❚❚ Пауза';
+    }
+
+    function restartInstallSim() {
+      if (currentStep !== 3) {
+        goStep(3);
+      } else {
+        startInstallSim();
+      }
+    }
+
+    /* ============================================================
+       ЭКРАН 4: СДЕРЖАННЫЙ ВСПЛЕСК ЧАСТИЦ НА CANVAS
+       ============================================================ */
+    function fireConfetti() {
+      const canvas = document.getElementById('confetti-canvas');
+      const ctx = canvas.getContext('2d');
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.scale(dpr, dpr);
+
+      const colors = ['#e57231', '#4caf75', '#f3efe8', '#d49a6a'];
+      const particles = Array.from({ length: 34 }, () => {
+        const angle = (Math.PI * 2 * Math.random());
+        const speed = 1.6 + Math.random() * 3.4;
+        return {
+          x: rect.width / 2,
+          y: rect.height * 0.25,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 1.4,
+          size: 2.5 + Math.random() * 3,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          alpha: 1,
+          rot: Math.random() * Math.PI,
+          vrot: (Math.random() - 0.5) * 0.16
+        };
+      });
+
+      function frame() {
+        ctx.clearRect(0, 0, rect.width, rect.height);
+        let alive = false;
+        particles.forEach((p) => {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.085;
+          p.vx *= 0.985;
+          p.rot += p.vrot;
+          p.alpha -= 0.015;
+          if (p.alpha > 0.02) {
+            alive = true;
+            ctx.save();
+            ctx.globalAlpha = p.alpha;
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rot);
+            ctx.fillStyle = p.color;
+            ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.72);
+            ctx.restore();
+          }
+        });
+        if (alive && currentStep === 4) {
+          requestAnimationFrame(frame);
+        } else {
+          ctx.clearRect(0, 0, rect.width, rect.height);
+        }
+      }
+      requestAnimationFrame(frame);
+    }
+
+    // Инициализация
+    renderBrandLogos(null);
+    syncOptions();
+  
+    renderBrandLogos = function() {
+      document.querySelectorAll("[data-brand-logo]").forEach((slot) => {
+        const pad = slot.dataset.brandLogo === "sm" ? "2px" : "5px";
+        slot.innerHTML = '<img src="__CRAFTSPHERE_LOGO_URI__" alt="CraftSphere" style="width:100%;height:100%;object-fit:contain;padding:' + pad + ';" />';
+      });
+    };
+    renderBrandLogos();
+
+    function sendIpc(payload) {
+      if (window.ipc && typeof window.ipc.postMessage === "function") {
+        window.ipc.postMessage(JSON.stringify(payload));
+      }
+    }
+
+    document.querySelector(".topbar").addEventListener("mousedown", (e) => {
+      if (e.button !== 0 || e.target.closest(".win-controls")) return;
+      sendIpc({ cmd: "drag" });
+    });
+
+    window.__onInstallerPathPicked = function(newPath) {
+      if (!newPath) return;
+      document.getElementById("install-path").value = newPath;
+      document.querySelectorAll(".preset-pill").forEach((p) => p.classList.remove("active"));
+      syncSummary();
+    };
+
+    window.__onInstallerProgress = function(payload) {
+      if (!payload || currentStep !== 3) return;
+      const p = Math.max(0.01, Math.min(1, Number(payload.progress) || 0));
+      updatePipelineVisuals(p);
+      if (payload.file) {
+        document.getElementById("current-file-path").textContent = "Распаковка: " + payload.file;
+      }
+      if (payload.speed) {
+        document.getElementById("install-speed").textContent = payload.speed;
+      }
+    };
+
+    window.__onInstallerDone = function(ok, errMsg) {
+      if (ok) {
+        updatePipelineVisuals(1);
+        setTimeout(() => goStep(4), 550);
+      } else {
+        document.getElementById("current-file-path").textContent = "Ошибка: " + (errMsg || "сбой распаковки");
+        document.getElementById("btn-next").disabled = false;
+        document.getElementById("btn-next").textContent = "Повторить";
+        document.getElementById("btn-next").onclick = () => startRealInstall();
+      }
+    };
+
+    function startRealInstall() {
+      stopInstallSim();
+      buildActiveStages();
+      renderPipelineDOM();
+      updatePipelineVisuals(0.01);
+      sendIpc({
+        cmd: "start_install",
+        install_dir: document.getElementById("install-path").value.trim() || "__DEFAULT_INSTALL_DIR__",
+        desktop_shortcut: document.getElementById("opt-desktop").checked,
+        start_menu: document.getElementById("opt-startmenu").checked,
+        install_radmin: document.getElementById("opt-radmin").checked
+      });
+    }
+
+    startInstallSim = startRealInstall;
+    handleNext = function() {
+      if (currentStep === 1) goStep(2);
+      else if (currentStep === 2) goStep(3);
+      else if (currentStep === 4) {
+        const dir = document.getElementById("install-path").value.trim() || "__DEFAULT_INSTALL_DIR__";
+        if (document.getElementById("opt-launch").checked) {
+          sendIpc({ cmd: "launch_app", install_dir: dir });
+        } else {
+          sendIpc({ cmd: "close" });
+        }
+      }
+    };
+  
+  </script>
+</body>
+</html>

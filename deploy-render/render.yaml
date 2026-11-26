@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: craftsphere-relay
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: RELAY_DATA_FILE
+        value: /tmp/craftsphere-relay-state.json

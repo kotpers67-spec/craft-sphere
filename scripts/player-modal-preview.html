@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CraftSphere — Player Menu Preview</title>
+<style>
+  :root {
+    --bg-app:         #0d1117;
+    --bg-card:        #161b22;
+    --bg-panel:       #1c2128;
+    --bg-subtle:      #21262d;
+    --bg-subtle-hover:#30363d;
+    --bg-input:       #161b22;
+    --border-subtle:  #21262d;
+    --border-medium:  #30363d;
+    --text-primary:   #e6edf3;
+    --text-secondary: #8b949e;
+    --text-muted:     #656d76;
+    --accent:         #f78166;
+    --accent-hover:   #ff9680;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg-app);
+    color: var(--text-primary);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  /* ===== OVERLAY ===== */
+  .overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,.75);
+    backdrop-filter: blur(10px);
+    display: flex; align-items: center; justify-content: center;
+    padding: 12px;
+    overflow-y: auto;
+    z-index: 100;
+  }
+
+  /* ===== MODAL ===== */
+  .modal {
+    background: var(--bg-card);
+    border: 1px solid var(--border-medium);
+    border-radius: 20px;
+    padding: 20px;
+    width: 100%;
+    max-width: 980px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    box-shadow: 0 32px 80px rgba(0,0,0,.8);
+    animation: fadeIn .2s ease;
+  }
+  @keyframes fadeIn { from { opacity:0; transform: scale(.96); } to { opacity:1; transform: scale(1); } }
+
+  /* ===== HEADER ===== */
+  .header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex-wrap: wrap;
+  }
+  .header-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .avatar {
+    width: 48px; height: 48px; border-radius: 12px;
+    background: var(--bg-app); border: 1px solid var(--border-medium);
+    image-rendering: pixelated;
+    flex-shrink: 0;
+  }
+  .player-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .player-name-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .player-name { font-size: 15px; font-weight: 700; }
+  .badge {
+    font-size: 10px; font-weight: 700; padding: 2px 8px;
+    border-radius: 999px; border: 1px solid;
+    white-space: nowrap;
+  }
+  .badge-online  { background: rgba(52,211,153,.12); border-color: rgba(52,211,153,.3); color: #34d399; }
+  .badge-offline { background: var(--bg-subtle); border-color: var(--border-subtle); color: var(--text-muted); }
+
+  /* Hearts & Food */
+  .vitals { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .vitals-row { display: flex; align-items: center; gap: 2px; }
+  .mc-heart, .mc-food { width: 16px; height: 16px; }
+
+  /* Header buttons */
+  .header-btns { display: flex; align-items: center; gap: 8px; }
+  .icon-btn {
+    padding: 8px; border-radius: 12px;
+    background: var(--bg-subtle); border: 1px solid var(--border-subtle);
+    color: var(--text-secondary); cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all .15s;
+  }
+  .icon-btn:hover { background: var(--bg-subtle-hover); color: var(--text-primary); }
+  .icon-btn svg { width: 16px; height: 16px; }
+
+  /* ===== ACTIONS PANEL ===== */
+  .actions-panel {
+    padding: 14px; border-radius: 14px;
+    background: var(--bg-panel); border: 1px solid var(--border-subtle);
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .actions-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+  .action-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn {
+    padding: 8px 12px; border-radius: 12px;
+    font-size: 12px; font-weight: 600;
+    display: flex; align-items: center; gap: 6px;
+    cursor: pointer; border: 1px solid; transition: all .15s;
+  }
+  .btn svg { width: 14px; height: 14px; }
+  .btn-feed    { background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.3); color: #fbbf24; }
+  .btn-heal    { background: rgba(52,211,153,.12); border-color: rgba(52,211,153,.3); color: #34d399; }
+  .btn-kill    { background: rgba(239,68,68,.12);  border-color: rgba(239,68,68,.3);  color: #f87171; }
+  .btn-feed:hover { background: rgba(245,158,11,.22); }
+  .btn-heal:hover { background: rgba(52,211,153,.22); }
+  .btn-kill:hover { background: rgba(239,68,68,.22); }
+
+  .effect-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .num-input {
+    width: 56px; padding: 6px 8px; border-radius: 8px;
+    background: var(--bg-input); border: 1px solid var(--border-subtle);
+    color: var(--text-primary); font-size: 12px; text-align: center;
+  }
+  .num-label { font-size: 11px; color: var(--text-muted); }
+  .btn-effect { background: #7c3aed; border-color: #9333ea; color: #fff; padding: 6px 12px; }
+  .btn-effect:hover { background: #6d28d9; }
+
+  /* Potion bubbles */
+  .bubbles { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
+  .bubble {
+    display: flex; align-items: center; gap: 6px;
+    padding: 4px 10px 4px 6px; border-radius: 999px;
+    background: var(--bg-app); border: 1px solid var(--border-subtle);
+    font-size: 11px; font-weight: 600;
+    cursor: pointer; transition: all .15s;
+  }
+  .bubble:hover { border-color: var(--border-medium); }
+  .bubble.selected { background: var(--bg-card); border-color: var(--accent); }
+  .bubble-dot {
+    width: 20px; height: 20px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 8px; font-weight: 900; color: #fff;
+  }
+  .bubble-label { color: var(--text-secondary); }
+
+  /* Active effects */
+  .active-effects {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding-top: 10px; border-top: 1px solid var(--border-subtle);
+  }
+  .eff-label { font-size: 11px; font-weight: 600; color: var(--text-muted); }
+  .eff-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px 4px 6px; border-radius: 999px;
+    background: var(--bg-app); border: 1px solid var(--border-medium);
+    font-size: 11px;
+  }
+  .eff-dot { width: 14px; height: 14px; border-radius: 50%; }
+  .eff-name { font-weight: 600; }
+  .eff-time { color: var(--text-muted); font-family: monospace; }
+
+  /* Warning bar */
+  .warn-bar {
+    padding: 10px 14px; border-radius: 12px;
+    background: rgba(234,179,8,.08); border: 1px solid rgba(234,179,8,.22);
+    color: #fde047; font-size: 12px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .warn-bar svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+  /* ===== INVENTORY GRID ===== */
+  .inv-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 700px) { .inv-grid { grid-template-columns: 1fr; } }
+
+  .inv-section {
+    padding: 16px; border-radius: 14px;
+    background: var(--bg-panel); border: 1px solid var(--border-subtle);
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .inv-title {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; font-weight: 700;
+  }
+  .inv-title-left { display: flex; align-items: center; gap: 6px; }
+  .inv-title-left svg { width: 16px; height: 16px; }
+  .inv-hint { font-size: 10px; color: var(--text-muted); }
+
+  /* Armor + skin + offhand zone */
+  .equip-zone {
+    display: grid; grid-template-columns: 56px 1fr 56px;
+    gap: 12px; align-items: center;
+    padding: 10px; border-radius: 12px;
+    background: var(--bg-app); border: 1px solid var(--border-subtle);
+  }
+  .armor-col { display: flex; flex-direction: column; gap: 6px; }
+  .skin-col { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .skin-img {
+    height: 140px; object-fit: contain;
+    image-rendering: pixelated;
+    filter: drop-shadow(0 4px 12px rgba(0,0,0,.8));
+  }
+  .skin-uuid { font-size: 10px; font-family: monospace; color: var(--text-muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .offhand-col { display: flex; align-items: flex-end; justify-content: center; height: 100%; }
+
+  /* Slots */
+  .slots-9  { display: grid; grid-template-columns: repeat(9,1fr); gap: 5px; }
+  .slots-9.hotbar { padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+  .slot {
+    position: relative; height: 44px; border-radius: 8px; border: 2px solid;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 4px; cursor: grab; user-select: none;
+    transition: all .12s;
+  }
+  .slot-empty {
+    background: var(--bg-app); border-color: var(--border-subtle);
+  }
+  .slot-empty:hover { border-color: var(--border-medium); }
+  .slot-full {
+    background: var(--bg-panel); border-color: var(--border-medium);
+    box-shadow: inset 0 1px 3px rgba(0,0,0,.4);
+  }
+  .slot-full:hover { border-color: var(--accent); }
+  .slot-full:hover .slot-delete { opacity: 1; }
+  .slot-code { font-size: 11px; font-weight: 900; line-height: 1; }
+  .slot-name { font-size: 9px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; margin-top: 2px; }
+  .slot-count { position: absolute; bottom: 2px; right: 4px; font-size: 10px; font-weight: 700; font-family: monospace; }
+  .slot-delete {
+    position: absolute; top: -6px; right: -6px;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: #dc2626; border: none; color: #fff;
+    font-size: 10px; cursor: pointer; opacity: 0;
+    display: flex; align-items: center; justify-content: center;
+    transition: opacity .15s;
+  }
+  .slot-label { font-size: 9px; color: var(--text-muted); opacity: .6; text-align: center; line-height: 1.2; }
+
+  .ender-hint {
+    margin-top: auto; padding: 10px 12px; border-radius: 10px;
+    background: var(--bg-app); border: 1px solid var(--border-subtle);
+    font-size: 11px; color: var(--text-muted); line-height: 1.5;
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-medium); border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="overlay">
+  <div class="modal" id="modal">
+
+    <!-- HEADER -->
+    <div class="header">
+      <div class="header-left">
+        <img class="avatar"
+          src="https://mc-heads.net/avatar/Notch/48"
+          alt="Notch"
+          onerror="this.src='https://crafatar.com/avatars/069a79f4-44e9-4726-a5be-fca90e38aaf5?size=48&overlay'"
+        />
+        <div class="player-info">
+          <div class="player-name-row">
+            <span class="player-name">Notch</span>
+            <span class="badge badge-online">Онлайн</span>
+          </div>
+          <div class="vitals">
+            <!-- 10 hearts: hp = 14/20 -->
+            <div class="vitals-row" title="Здоровье: 14/20" id="hearts"></div>
+            <!-- 10 food: food = 10/20 -->
+            <div class="vitals-row" title="Голод: 10/20" id="food"></div>
+          </div>
+        </div>
+      </div>
+      <div class="header-btns">
+        <button class="icon-btn" title="Обновить инвентарь">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+          </svg>
+        </button>
+        <button class="icon-btn" title="Развернуть на весь экран" onclick="toggleExpand()">
+          <svg id="expand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/>
+            <line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+          </svg>
+        </button>
+        <button class="icon-btn" title="Закрыть">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- ACTIONS + BUBBLES -->
+    <div class="actions-panel">
+      <div class="actions-row">
+        <div class="action-btns">
+          <button class="btn btn-feed">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>
+            Накормить
+          </button>
+          <button class="btn btn-heal">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+            Излечить
+          </button>
+          <button class="btn btn-kill">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/><path d="m9 10 1.5 1.5M15 10l-1.5 1.5"/></svg>
+            Убить
+          </button>
+        </div>
+        <div class="effect-controls">
+          <input class="num-input" type="number" value="60" min="1" max="99999" title="Длительность (сек)">
+          <span class="num-label">сек</span>
+          <input class="num-input" type="number" value="1" min="1" max="255" title="Уровень эффекта">
+          <span class="num-label">ур.</span>
+          <button class="btn btn-effect">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.287 1.288L3 12l5.8 1.9a2 2 0 0 1 1.288 1.287L12 21l1.9-5.8a2 2 0 0 1 1.287-1.288L21 12l-5.8-1.9a2 2 0 0 1-1.288-1.287L12 3z"/></svg>
+            Добавить эффект
+          </button>
+        </div>
+      </div>
+
+      <!-- Potion bubbles -->
+      <div class="bubbles" id="bubbles"></div>
+
+      <!-- Active effects -->
+      <div class="active-effects">
+        <span class="eff-label">Активные:</span>
+        <span class="eff-chip">
+          <span class="eff-dot" style="background: radial-gradient(circle at 30% 30%, #ffffffaa, #38bdf8); box-shadow: 0 0 8px #38bdf866;"></span>
+          <span class="eff-name">Скорость II</span>
+          <span class="eff-time">120с</span>
+        </span>
+        <span class="eff-chip">
+          <span class="eff-dot" style="background: radial-gradient(circle at 30% 30%, #ffffffaa, #ef4444); box-shadow: 0 0 8px #ef444466;"></span>
+          <span class="eff-name">Сила I</span>
+          <span class="eff-time">60с</span>
+        </span>
+        <span class="eff-chip">
+          <span class="eff-dot" style="background: radial-gradient(circle at 30% 30%, #ffffffaa, #f472b6); box-shadow: 0 0 8px #f472b666;"></span>
+          <span class="eff-name">Регенерация III</span>
+          <span class="eff-time">30с</span>
+        </span>
+      </div>
+    </div>
+
+    <!-- Warning: no playerdata file -->
+    <!-- Раскомментируй для теста:
+    <div class="warn-bar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      Файл playerdata ещё не создан. Игрок должен хотя бы раз зайти в мир.
+    </div>
+    -->
+
+    <!-- INVENTORY GRID -->
+    <div class="inv-grid">
+
+      <!-- Инвентарь игрока -->
+      <div class="inv-section">
+        <div class="inv-title">
+          <div class="inv-title-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+            Инвентарь (Minecraft)
+          </div>
+          <span class="inv-hint">Перетаскивайте вещи между слотами</span>
+        </div>
+
+        <!-- Экипировка + скин -->
+        <div class="equip-zone">
+          <div class="armor-col">
+            <div class="slot slot-full" draggable="true" title="Алмазный шлем x1">
+              <span class="slot-code" style="color:#38bdf8">DH</span>
+              <span class="slot-name">diamond_helmet</span>
+              <button class="slot-delete">✕</button>
+            </div>
+            <div class="slot slot-full" draggable="true" title="Кольчужная кираса x1">
+              <span class="slot-code" style="color:#e2e8f0">CC</span>
+              <span class="slot-name">chain_chestplate</span>
+              <button class="slot-delete">✕</button>
+            </div>
+            <div class="slot slot-empty">
+              <span class="slot-label">Поножи</span>
+            </div>
+            <div class="slot slot-full" draggable="true" title="Нейтритовые ботинки x1">
+              <span class="slot-code" style="color:#a855f7">NB</span>
+              <span class="slot-name">netherite_boots</span>
+              <button class="slot-delete">✕</button>
+            </div>
+          </div>
+
+          <div class="skin-col">
+            <img class="skin-img"
+              src="https://mc-heads.net/body/Notch/120"
+              alt="Notch"
+              onerror="this.src='https://mc-heads.net/avatar/Notch/120'"
+            />
+            <span class="skin-uuid">069a79f4-44e9-4726-a5be-fca90e38aaf5</span>
+          </div>
+
+          <div class="offhand-col">
+            <div class="slot slot-full" draggable="true" title="Тотем бессмертия x1">
+              <span class="slot-code" style="color:#facc15">TU</span>
+              <span class="slot-name">totem_of_undying</span>
+              <button class="slot-delete">✕</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Основной инвентарь 27 слотов -->
+        <div class="slots-9" id="main-inv"></div>
+
+        <!-- Хотбар 9 слотов -->
+        <div class="slots-9 hotbar" id="hotbar"></div>
+      </div>
+
+      <!-- Эндер-сундук -->
+      <div class="inv-section">
+        <div class="inv-title">
+          <div class="inv-title-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+            Эндер-сундук (27 слотов)
+          </div>
+          <span class="inv-hint">Можно переносить в инвентарь</span>
+        </div>
+
+        <div class="slots-9" id="ender-inv"></div>
+
+        <div class="ender-hint">
+          Наведите на предмет, чтобы удалить его, или перетащите мышкой в любой слот инвентаря или эндер-сундука.
+        </div>
+      </div>
+    </div>
+
+  </div><!-- .modal -->
+</div><!-- .overlay -->
+
+<script>
+// ===== DATA =====
+const HP = 14;   // /20
+const FOOD = 10; // /20
+
+const EFFECTS = [
+  { id:'speed',          label:'Скорость',       color:'#38bdf8', short:'SPD' },
+  { id:'strength',       label:'Сила',           color:'#ef4444', short:'STR' },
+  { id:'regeneration',   label:'Регенерация',    color:'#f472b6', short:'REG' },
+  { id:'resistance',     label:'Сопротивление',  color:'#818cf8', short:'RES' },
+  { id:'fire_resistance',label:'Огнестойкость',  color:'#fb923c', short:'FIR' },
+  { id:'night_vision',   label:'Ночное зрение',  color:'#3b82f6', short:'NVS' },
+  { id:'jump_boost',     label:'Прыгучесть',     color:'#4ade80', short:'JMP' },
+  { id:'haste',          label:'Спешка',         color:'#facc15', short:'HST' },
+  { id:'water_breathing',label:'Подв. дыхание',  color:'#22d3ee', short:'WTR' },
+  { id:'invisibility',   label:'Невидимость',    color:'#94a3b8', short:'INV' },
+  { id:'absorption',     label:'Поглощение',     color:'#eab308', short:'ABS' },
+  { id:'glowing',        label:'Свечение',       color:'#fde047', short:'GLW' },
+  { id:'poison',         label:'Отравление',     color:'#22c55e', short:'PSN' },
+];
+
+// Demo items in main inventory
+const DEMO_ITEMS = [
+  { slot:9,  id:'diamond_sword',    count:1, color:'#38bdf8', code:'DS' },
+  { slot:10, id:'bow',              count:1, color:'#94a3b8', code:'BW' },
+  { slot:11, id:'golden_apple',     count:5, color:'#facc15', code:'GA' },
+  { slot:12, id:'ender_pearl',      count:16,color:'#c084fc', code:'EP' },
+  { slot:13, id:'tnt',              count:64,color:'#ef4444', code:'TN' },
+  { slot:14, id:'emerald',          count:32,color:'#10b981', code:'EM' },
+  { slot:15, id:'obsidian',         count:64,color:'#a855f7', code:'OB' },
+  { slot:20, id:'enchanted_book',   count:1, color:'#facc15', code:'EB' },
+  { slot:25, id:'elytra',           count:1, color:'#e2e8f0', code:'EL' },
+  // hotbar
+  { slot:0,  id:'netherite_pickaxe',count:1, color:'#a855f7', code:'NP' },
+  { slot:1,  id:'iron_axe',         count:1, color:'#e2e8f0', code:'IA' },
+  { slot:2,  id:'bread',            count:64,color:'#d97706', code:'BR' },
+  { slot:4,  id:'water_bucket',     count:1, color:'#38bdf8', code:'WB' },
+];
+
+// Demo ender chest items
+const ENDER_ITEMS = [
+  { slot:0,  id:'netherite_ingot',  count:8, color:'#a855f7', code:'NI' },
+  { slot:1,  id:'diamond',          count:64,color:'#38bdf8', code:'DI' },
+  { slot:2,  id:'totem_of_undying', count:3, color:'#facc15', code:'TU' },
+  { slot:9,  id:'ancient_debris',   count:16,color:'#a855f7', code:'AD' },
+  { slot:10, id:'nether_star',      count:2, color:'#fde047', code:'NS' },
+];
+
+// ===== HEARTS =====
+function heartSVG(state) {
+  const fill = state==='full'  ? 'M1 2h2v1h1v1h1V3h1V2h2v3H7v1H6v1H5v1H4V7H3V6H2V5H1V2z' :
+               state==='half'  ? 'M1 2h2v1h1v1h1v4H4V7H3V6H2V5H1V2z' : '';
+  return `<svg viewBox="0 0 9 9" class="mc-heart" shapeRendering="crispEdges">
+    <path d="M1 1h2v1h1v1h1V2h1V1h2v1h1v3H8v1H7v1H6v1H5v1H4V8H3V7H2V6H1V5H0V2h1V1z" fill="#111114"/>
+    ${fill ? `<path d="${fill}" fill="#ef4444"/><rect x="2" y="2" width="1" height="1" fill="#fca5a5"/>` : ''}
+  </svg>`;
+}
+
+function foodSVG(state) {
+  const fill = state==='full' ? 'M4 2h3v3H6v1H4V5H3V4h1V2z' :
+               state==='half' ? 'M4 2h2v3H4V2z' : '';
+  return `<svg viewBox="0 0 9 9" class="mc-food" shapeRendering="crispEdges">
+    <path d="M4 1h3v1h1v3H7v1H5v1H4v1H2V7H1V6h1V5h1V4h1V1z" fill="#111114"/>
+    ${fill ? `<path d="${fill}" fill="#d97706"/><rect x="2" y="6" width="1" height="1" fill="#fef3c7"/><rect x="5" y="2" width="1" height="1" fill="#fbbf24"/>` : ''}
+  </svg>`;
+}
+
+// Render hearts
+const heartsEl = document.getElementById('hearts');
+for (let i=0;i<10;i++) {
+  const v = HP - i*2;
+  const state = v>=2 ? 'full' : v>=1 ? 'half' : 'empty';
+  heartsEl.innerHTML += heartSVG(state);
+}
+const foodEl = document.getElementById('food');
+for (let i=0;i<10;i++) {
+  const v = FOOD - i*2;
+  const state = v>=2 ? 'full' : v>=1 ? 'half' : 'empty';
+  foodEl.innerHTML += foodSVG(state);
+}
+
+// ===== BUBBLES =====
+let selectedEffect = 'speed';
+function renderBubbles() {
+  const el = document.getElementById('bubbles');
+  el.innerHTML = EFFECTS.map(ef => `
+    <button class="bubble ${selectedEffect===ef.id?'selected':''}" onclick="selectEffect('${ef.id}')">
+      <span class="bubble-dot" style="background:radial-gradient(circle at 30% 30%,#ffffff88,${ef.color});box-shadow:0 0 10px ${ef.color}55">${ef.short}</span>
+      <span class="bubble-label">${ef.label}</span>
+    </button>
+  `).join('');
+}
+function selectEffect(id) { selectedEffect=id; renderBubbles(); }
+renderBubbles();
+
+// ===== SLOTS =====
+function slotHTML(item, label) {
+  if (!item) return `<div class="slot slot-empty" title="${label||''}"><span class="slot-label">${label||''}</span></div>`;
+  return `
+    <div class="slot slot-full" draggable="true" title="${item.id.replace(/^minecraft:/,'')} x${item.count}">
+      <span class="slot-code" style="color:${item.color}">${item.code}</span>
+      <span class="slot-name">${item.id.replace(/^minecraft:/,'').slice(0,7)}</span>
+      ${item.count>1?`<span class="slot-count" style="color:var(--text-primary)">${item.count}</span>`:''}
+      <button class="slot-delete" onclick="this.parentElement.remove()">✕</button>
+    </div>`;
+}
+
+// Main inv (slots 9..35)
+const mainEl = document.getElementById('main-inv');
+const mainMap = {};
+DEMO_ITEMS.filter(it=>it.slot>=9&&it.slot<=35).forEach(it=>mainMap[it.slot]=it);
+for(let i=9;i<=35;i++) mainEl.innerHTML += slotHTML(mainMap[i]||null);
+
+// Hotbar (slots 0..8)
+const hotEl = document.getElementById('hotbar');
+const hotMap = {};
+DEMO_ITEMS.filter(it=>it.slot>=0&&it.slot<=8).forEach(it=>hotMap[it.slot]=it);
+for(let i=0;i<9;i++) hotEl.innerHTML += slotHTML(hotMap[i]||null, String(i+1));
+
+// Ender chest (slots 0..26)
+const enderEl = document.getElementById('ender-inv');
+const enderMap = {};
+ENDER_ITEMS.forEach(it=>enderMap[it.slot]=it);
+for(let i=0;i<27;i++) enderEl.innerHTML += slotHTML(enderMap[i]||null);
+
+// ===== EXPAND =====
+let expanded = false;
+function toggleExpand() {
+  expanded = !expanded;
+  const modal = document.getElementById('modal');
+  const icon = document.getElementById('expand-icon');
+  if (expanded) {
+    modal.style.maxWidth = '100%';
+    modal.style.height = '100%';
+    modal.style.borderRadius = '12px';
+    modal.style.overflow = 'auto';
+    icon.innerHTML = `<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="10" y1="14" x2="21" y2="3"/><line x1="3" y1="21" x2="14" y2="10"/>`;
+  } else {
+    modal.style.maxWidth = '980px';
+    modal.style.height = '';
+    modal.style.borderRadius = '20px';
+    modal.style.overflow = '';
+    icon.innerHTML = `<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>`;
+  }
+}
+</script>
+</body>
+</html>

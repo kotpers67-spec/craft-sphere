@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Градиенты граней изометрического куба -->
+    <linearGradient id="cubeTop" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <linearGradient id="cubeLeft" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e40af"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="cubeRight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+
+    <!-- Градиент орбитальной сферы -->
+    <linearGradient id="orbitGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="45%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+
+    <!-- Градиент кристалла ядра -->
+    <linearGradient id="gemTop" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#a7f3d0"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <linearGradient id="gemBottom" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+
+    <!-- Мягкая объемная тень под кубом -->
+    <radialGradient id="dropShadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0284c7" stop-opacity="0.35"/>
+      <stop offset="60%" stop-color="#0f172a" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Свечение неоновых элементов -->
+    <filter id="neonGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="12" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Мягкая рассеянная тень на прозрачном фоне -->
+  <ellipse cx="256" cy="440" rx="170" ry="36" fill="url(#dropShadow)" />
+
+  <!-- Задняя половина орбитального кольца (проходит за кубом) -->
+  <path d="M 88 296 C 72 240 144 192 256 184 C 320 180 384 196 424 224" 
+        fill="none" stroke="url(#orbitGrad)" stroke-width="14" stroke-linecap="round" stroke-dasharray="320 60" opacity="0.45"/>
+
+  <!-- Основной 3D куб CraftSphere -->
+  <g id="craftCube">
+    <!-- Верхняя грань куба -->
+    <path d="M 256 112 L 384 186 L 256 260 L 128 186 Z" fill="url(#cubeTop)"/>
+    
+    <!-- Левая грань куба -->
+    <path d="M 128 186 L 256 260 L 256 404 L 128 330 Z" fill="url(#cubeLeft)"/>
+    
+    <!-- Правая грань куба -->
+    <path d="M 256 260 L 384 186 L 384 330 L 256 404 Z" fill="url(#cubeRight)"/>
+
+    <!-- Неоновые светящиеся ребра куба -->
+    <path d="M 256 112 L 384 186 L 256 260 L 128 186 Z" fill="none" stroke="#e0f2fe" stroke-width="3.5" stroke-opacity="0.6"/>
+    <path d="M 256 260 L 256 404" fill="none" stroke="#7dd3fc" stroke-width="3" stroke-opacity="0.7"/>
+    <path d="M 128 186 L 128 330" fill="none" stroke="#38bdf8" stroke-width="2" stroke-opacity="0.4"/>
+    <path d="M 384 186 L 384 330" fill="none" stroke="#0ea5e9" stroke-width="2" stroke-opacity="0.4"/>
+    <path d="M 128 330 L 256 404 L 384 330" fill="none" stroke="#0284c7" stroke-width="2" stroke-opacity="0.5"/>
+
+    <!-- Парящий в центре алмазно-изумрудный кристалл ядра -->
+    <g transform="translate(256, 252)" filter="url(#neonGlow)">
+      <path d="M 0 -36 L 32 0 L 0 36 L -32 0 Z" fill="url(#gemBottom)"/>
+      <path d="M 0 -36 L 32 0 L 0 0 Z" fill="#6ee7b7"/>
+      <path d="M 0 0 L 32 0 L 0 36 Z" fill="#10b981"/>
+      <path d="M -32 0 L 0 -36 L 0 0 Z" fill="url(#gemTop)"/>
+      <path d="M -32 0 L 0 0 L 0 36 Z" fill="#059669"/>
+      <!-- Блик на кристалле -->
+      <polygon points="0,-36 12,-12 0,0 -12,-12" fill="#ffffff" opacity="0.65"/>
+    </g>
+  </g>
+
+  <!-- Передняя половина орбитального кольца (проходит перед кубом) -->
+  <path d="M 88 296 C 112 364 208 400 320 384 C 392 372 440 336 440 296 C 440 268 408 240 360 220" 
+        fill="none" stroke="url(#orbitGrad)" stroke-width="16" stroke-linecap="round"/>
+
+  <!-- Внешний светящийся контур кольца -->
+  <path d="M 110 310 C 130 360 216 392 320 378 C 386 368 428 336 428 300" 
+        fill="none" stroke="#e0f2fe" stroke-width="3" stroke-linecap="round" opacity="0.75"/>
+
+  <!-- Спутник-пиксель на орбите (Minecraft воксель) -->
+  <g transform="translate(116, 332)">
+    <!-- Внешнее неоновое кольцо спутника -->
+    <circle cx="0" cy="0" r="18" fill="none" stroke="#34d399" stroke-width="3" opacity="0.6"/>
+    <!-- Светящийся воксель -->
+    <rect x="-9" y="-9" width="18" height="18" rx="4" fill="#34d399" filter="url(#neonGlow)"/>
+    <rect x="-5" y="-5" width="10" height="10" rx="2" fill="#ffffff"/>
+  </g>
+
+  <!-- Дополнительная частица энергии -->
+  <circle cx="410" cy="270" r="5" fill="#38bdf8" filter="url(#neonGlow)"/>
+  <circle cx="410" cy="270" r="2.5" fill="#ffffff"/>
+</svg>

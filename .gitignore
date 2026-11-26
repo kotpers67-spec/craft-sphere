@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-app/
+release/
+packages/installer/target/
+packages/rust-core/target/
+*.zip
+*.log
+tmp-*
+.DS_Store

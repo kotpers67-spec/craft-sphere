@@ -1,0 +1,1 @@
+Get-ChildItem -Path 'F:\Projects\craft-sphere-rust' -Recurse -Include *.ts,*.tsx,*.rs,*.js,*.json -Exclude node_modules,dist,target,dist-app | Select-String 'MINE-' | Select-Object Path, LineNumber, Line
