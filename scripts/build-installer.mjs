@@ -8,12 +8,14 @@ const root = path.resolve(__dirname, '..');
 const installerDir = path.join(root, 'packages', 'installer');
 const uiDir = path.join(installerDir, 'ui');
 const uiPath = path.join(uiDir, 'index.html');
-const templateSource = 'C:\\Users\\kotpe\\Downloads\\craftsphere-installer-v2.html';
+const templateSource = process.env.CRAFTSPHERE_INSTALLER_TEMPLATE
+  ? path.resolve(process.env.CRAFTSPHERE_INSTALLER_TEMPLATE)
+  : uiPath;
 
 function prepareUiHtml() {
-  if (!fs.existsSync(templateSource)) {
+  if (templateSource === uiPath || !fs.existsSync(templateSource)) {
     if (fs.existsSync(uiPath)) return;
-    throw new Error(`Не найден макет установщика: ${templateSource}`);
+    throw new Error(`Не найден макет установщика: ${uiPath}`);
   }
   let html = fs.readFileSync(templateSource, 'utf8');
 
