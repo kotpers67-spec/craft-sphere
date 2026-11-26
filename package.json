@@ -1,0 +1,25 @@
+{
+  "name": "craft-sphere",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CraftSphere - Modern Minecraft Server Platform (Aternos clone with Friend Tunnels & Mod Manager)",
+  "workspaces": [
+    "packages/shared",
+    "packages/frontend",
+    "packages/backend",
+    "packages/electron"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@craft-sphere/frontend",
+    "dev:backend": "npm run dev --workspace=@craft-sphere/backend",
+    "dev:all": "concurrently \"npm run dev:backend\" \"npm run dev\"",
+    "build": "npm run build --workspace=@craft-sphere/shared && npm run build --workspace=@craft-sphere/backend && npm run build --workspace=@craft-sphere/frontend && npm run build --workspace=@craft-sphere/electron",
+    "headless": "node scripts/start-headless.mjs",
+    "start:headless": "node scripts/start-headless.mjs",
+    "test:e2e": "tsx --test tests/e2e/**/*.test.ts"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "wait-on": "^8.0.2"
+  }
+}

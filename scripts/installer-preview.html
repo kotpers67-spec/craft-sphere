@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CraftSphere 1.4.0 — Предпросмотр экранов установщика</title>
+  <style>
+    :root {
+      --bg: #080b11;
+      --surface: #0e131d;
+      --card: #141b29;
+      --card-hover: #192234;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-accent: rgba(59, 130, 246, 0.45);
+      --text: #f8fafc;
+      --text-2: #cbd5e1;
+      --muted: #64748b;
+      --blue: #3b82f6;
+      --blue-hover: #2563eb;
+      --emerald: #10b981;
+      --purple: #a855f7;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      background: radial-gradient(circle at 20% 20%, #111b2e 0%, #06080d 70%);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 16px;
+      gap: 18px;
+    }
+
+    /* Панель переключения экранов (только для превью) */
+    .preview-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      border-radius: 999px;
+      backdrop-filter: blur(12px);
+    }
+    .preview-toolbar span {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 0 8px;
+    }
+    .preview-tab {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .preview-tab:hover { color: #fff; background: rgba(255,255,255,0.05); }
+    .preview-tab.active {
+      background: rgba(59, 130, 246, 0.18);
+      border-color: rgba(59, 130, 246, 0.45);
+      color: #93c5fd;
+    }
+
+    /* Главное окно установщика (безрамочное, 780x520) */
+    .installer-window {
+      width: 780px;
+      max-width: 100%;
+      height: 520px;
+      background: var(--surface);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255,255,255,0.03);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Кастомный TopBar */
+    .topbar {
+      height: 50px;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      background: rgba(8, 11, 17, 0.7);
+      user-select: none;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-icon {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      background: linear-gradient(135deg, #3b82f6, #10b981);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 13px;
+      color: #fff;
+      box-shadow: 0 0 16px rgba(59, 130, 246, 0.45);
+    }
+    .brand-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .brand-ver {
+      font-size: 11px;
+      color: #93c5fd;
+      background: rgba(59, 130, 246, 0.14);
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+
+    .steps-dots {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .step-chip {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .step-chip.active { color: #f8fafc; }
+    .step-chip.done { color: var(--emerald); }
+    .step-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #334155;
+    }
+    .step-chip.active .step-dot {
+      background: var(--blue);
+      box-shadow: 0 0 10px var(--blue);
+    }
+    .step-chip.done .step-dot { background: var(--emerald); }
+
+    .win-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .win-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #94a3b8;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+      transition: all 0.15s;
+    }
+    .win-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
+    .win-btn.close:hover { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
+
+    /* Контентная область */
+    .content {
+      flex: 1;
+      padding: 22px 24px;
+      display: none;
+      flex-direction: column;
+      gap: 16px;
+      overflow: hidden;
+    }
+    .content.active { display: flex; }
+
+    /* Экран 1: Hero + 3 карточки */
+    .hero {
+      position: relative;
+      border-radius: 14px;
+      padding: 24px 26px;
+      background:
+        radial-gradient(circle at 12% 20%, rgba(59, 130, 246, 0.24), transparent 52%),
+        radial-gradient(circle at 88% 85%, rgba(16, 185, 129, 0.16), transparent 50%),
+        linear-gradient(135deg, #111827 0%, #0b101b 100%);
+      border: 1px solid rgba(255,255,255,0.09);
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+    .hero-emblem {
+      width: 88px;
+      height: 88px;
+      border-radius: 22px;
+      background: linear-gradient(135deg, #2563eb, #10b981);
+      display: grid;
+      place-items: center;
+      font-size: 36px;
+      font-weight: 800;
+      color: #fff;
+      flex-shrink: 0;
+      box-shadow: 0 12px 36px rgba(37, 99, 235, 0.35);
+    }
+    .hero h1 {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 6px;
+    }
+    .hero p {
+      font-size: 13px;
+      color: #94a3b8;
+      margin-bottom: 14px;
+    }
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 11px;
+      border-radius: 999px;
+      border: 1px solid;
+    }
+    .badge.blue { background: rgba(59,130,246,0.14); border-color: rgba(59,130,246,0.4); color: #93c5fd; }
+    .badge.green { background: rgba(16,185,129,0.14); border-color: rgba(16,185,129,0.4); color: #6ee7b7; }
+    .badge.slate { background: rgba(148,163,184,0.12); border-color: rgba(148,163,184,0.3); color: #e2e8f0; }
+
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      flex: 1;
+    }
+    .feat-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .feat-card::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+    }
+    .feat-card.c1::before { background: var(--blue); }
+    .feat-card.c2::before { background: var(--emerald); }
+    .feat-card.c3::before { background: var(--purple); }
+    .feat-card h3 { font-size: 14px; font-weight: 600; color: #f8fafc; margin-top: 2px; }
+    .feat-card p { font-size: 12px; line-height: 1.5; color: #94a3b8; }
+
+    /* Экран 2: Путь + Опции */
+    .section-title { font-size: 18px; font-weight: 700; }
+    .section-sub { font-size: 12px; color: #94a3b8; margin-top: -10px; }
+    .panel-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .path-row {
+      display: flex;
+      gap: 10px;
+    }
+    .path-input {
+      flex: 1;
+      background: #0b0f17;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+      color: #e2e8f0;
+      font-family: Consolas, monospace;
+      font-size: 12px;
+    }
+    .btn-ghost {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid var(--border);
+      color: #e2e8f0;
+      padding: 9px 16px;
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-ghost:hover { background: rgba(255,255,255,0.11); }
+
+    .toggle-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      background: #0b0f17;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    .toggle-card strong { font-size: 13px; display: block; }
+    .toggle-card span { font-size: 11px; color: #94a3b8; }
+    .toggle-card input { width: 17px; height: 17px; accent-color: var(--blue); }
+
+    /* Экран 3: Установка */
+    .install-center {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 18px;
+      padding: 0 20px;
+    }
+    .progress-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+    .progress-pct {
+      font-size: 28px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: #93c5fd;
+    }
+    .progress-track {
+      height: 12px;
+      background: #0b0f17;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 68%;
+      background: linear-gradient(90deg, #2563eb, #10b981);
+      border-radius: 999px;
+      box-shadow: 0 0 18px rgba(59, 130, 246, 0.5);
+    }
+    .install-file {
+      font-family: Consolas, monospace;
+      font-size: 11px;
+      color: #64748b;
+    }
+
+    /* Экран 4: Готово */
+    .finish-card {
+      flex: 1;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 14px;
+    }
+    .finish-check {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      color: #34d399;
+      display: grid;
+      place-items: center;
+      font-size: 28px;
+      font-weight: 700;
+    }
+
+    /* Нижний футер */
+    .footer {
+      height: 64px;
+      padding: 0 24px;
+      border-top: 1px solid var(--border);
+      background: rgba(8, 11, 17, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .footer-note { font-size: 12px; color: var(--muted); }
+    .footer-actions { display: flex; gap: 10px; }
+    .btn-primary {
+      background: var(--blue);
+      border: none;
+      color: #fff;
+      padding: 10px 22px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 8px 22px rgba(37, 99, 235, 0.35);
+    }
+    .btn-primary:hover { background: var(--blue-hover); }
+  </style>
+</head>
+<body>
+  <div class="preview-toolbar">
+    <span>Экраны установщика:</span>
+    <button class="preview-tab active" onclick="showStep(1)">1. Старт</button>
+    <button class="preview-tab" onclick="showStep(2)">2. Настройка</button>
+    <button class="preview-tab" onclick="showStep(3)">3. Установка</button>
+    <button class="preview-tab" onclick="showStep(4)">4. Готово</button>
+  </div>
+
+  <div class="installer-window">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-icon">CS</div>
+        <span class="brand-title">CraftSphere</span>
+        <span class="brand-ver">v1.4.0</span>
+      </div>
+      <div class="steps-dots">
+        <div class="step-chip active" id="chip-1"><span class="step-dot"></span>Обзор</div>
+        <div class="step-chip" id="chip-2"><span class="step-dot"></span>Параметры</div>
+        <div class="step-chip" id="chip-3"><span class="step-dot"></span>Установка</div>
+        <div class="step-chip" id="chip-4"><span class="step-dot"></span>Готово</div>
+      </div>
+      <div class="win-controls">
+        <button class="win-btn" title="Свернуть">—</button>
+        <button class="win-btn close" title="Закрыть">✕</button>
+      </div>
+    </div>
+
+    <!-- Шаг 1 -->
+    <div class="content active" id="step-1">
+      <div class="hero">
+        <div class="hero-emblem">CS</div>
+        <div>
+          <h1>CraftSphere 1.4.0</h1>
+          <p>Студия управления серверами Minecraft нового поколения</p>
+          <div class="badges">
+            <span class="badge blue">RUST + FASTIFY</span>
+            <span class="badge green">PLAYIT • ZEROTIER</span>
+            <span class="badge slate">JAVA 8 / 17 / 21</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cards-grid">
+        <div class="feat-card c1">
+          <h3>7 ядер и моды</h3>
+          <p>Paper, Purpur, Fabric, Forge, NeoForge, Spigot и Vanilla с установкой модов и плагинов в 1 клик.</p>
+        </div>
+        <div class="feat-card c2">
+          <h3>Туннели без роутера</h3>
+          <p>Встроенный Playit.gg, поддержка ZeroTier, UPnP и локальной сети без настройки портов.</p>
+        </div>
+        <div class="feat-card c3">
+          <h3>Умная Java 8 / 17 / 21</h3>
+          <p>Автоматический подбор и загрузка нужной версии Java из Eclipse Adoptium.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Шаг 2 -->
+    <div class="content" id="step-2">
+      <div class="section-title">Параметры установки</div>
+      <div class="section-sub">Выберите папку и дополнительные компоненты</div>
+
+      <div class="panel-box">
+        <span style="font-size:12px; color:#cbd5e1; font-weight:600;">Папка установки</span>
+        <div class="path-row">
+          <input class="path-input" value="C:\Program Files\CraftSphere" readonly />
+          <button class="btn-ghost">Обзор...</button>
+        </div>
+        <span style="font-size:11px; color:#64748b;">Требуется свободного места: ~750 МБ</span>
+      </div>
+
+      <div class="panel-box">
+        <label class="toggle-card">
+          <div>
+            <strong>Создать ярлык на рабочем столе</strong>
+            <span>Быстрый запуск CraftSphere 1.4.0 с рабочего стола</span>
+          </div>
+          <input type="checkbox" checked />
+        </label>
+        <label class="toggle-card">
+          <div>
+            <strong>Установить базовый Radmin VPN</strong>
+            <span>Опционально — для игры по локальной сети без регистрации</span>
+          </div>
+          <input type="checkbox" />
+        </label>
+      </div>
+    </div>
+
+    <!-- Шаг 3 -->
+    <div class="content" id="step-3">
+      <div class="install-center">
+        <div class="progress-header">
+          <div>
+            <div class="section-title">Установка CraftSphere 1.4.0...</div>
+            <div style="font-size:12px; color:#94a3b8; margin-top:4px;">Распаковка ядра, встроенного агента Playit.gg и интерфейса</div>
+          </div>
+          <div class="progress-pct">68%</div>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill"></div>
+        </div>
+        <div class="install-file">Распаковка: resources\app\backend\dist\server-manager.js</div>
+      </div>
+    </div>
+
+    <!-- Шаг 4 -->
+    <div class="content" id="step-4">
+      <div class="finish-card">
+        <div class="finish-check">✓</div>
+        <div class="section-title">CraftSphere 1.4.0 установлен</div>
+        <p style="font-size:13px; color:#94a3b8; max-width:440px;">
+          Все файлы успешно установлены. Нажмите «Запустить CraftSphere», чтобы открыть панель управления сервером.
+        </p>
+        <label class="toggle-card" style="width:360px; margin-top:6px;">
+          <div>
+            <strong>Запустить CraftSphere сейчас</strong>
+            <span>Открыть приложение сразу после закрытия</span>
+          </div>
+          <input type="checkbox" checked />
+        </label>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span class="footer-note" id="footer-note">Шаг 1 из 4 • Готов к установке</span>
+      <div class="footer-actions">
+        <button class="btn-ghost" id="btn-back" onclick="prevStep()" style="display:none;">← Назад</button>
+        <button class="btn-ghost" onclick="showStep(1)">Отмена</button>
+        <button class="btn-primary" id="btn-next" onclick="nextStep()">Установить CraftSphere →</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let current = 1;
+    function showStep(n) {
+      current = n;
+      document.querySelectorAll('.content').forEach((el, i) => {
+        el.classList.toggle('active', i + 1 === n);
+      });
+      document.querySelectorAll('.preview-tab').forEach((el, i) => {
+        el.classList.toggle('active', i + 1 === n);
+      });
+      for (let i = 1; i <= 4; i++) {
+        const chip = document.getElementById('chip-' + i);
+        chip.classList.remove('active', 'done');
+        if (i < n) chip.classList.add('done');
+        else if (i === n) chip.classList.add('active');
+      }
+      document.getElementById('btn-back').style.display = n === 2 ? 'inline-block' : 'none';
+      const nextBtn = document.getElementById('btn-next');
+      const note = document.getElementById('footer-note');
+      if (n === 1) {
+        nextBtn.textContent = 'Установить CraftSphere →';
+        note.textContent = 'Шаг 1 из 4 • Готов к установке';
+      } else if (n === 2) {
+        nextBtn.textContent = 'Начать установку →';
+        note.textContent = 'Шаг 2 из 4 • Выбор папки и опций';
+      } else if (n === 3) {
+        nextBtn.textContent = 'Идёт установка...';
+        note.textContent = 'Шаг 3 из 4 • Копирование файлов';
+      } else {
+        nextBtn.textContent = 'Запустить CraftSphere';
+        note.textContent = 'Шаг 4 из 4 • Установка завершена';
+      }
+    }
+    function nextStep() { showStep(current < 4 ? current + 1 : 1); }
+    function prevStep() { if (current > 1) showStep(current - 1); }
+  </script>
+</body>
+</html>

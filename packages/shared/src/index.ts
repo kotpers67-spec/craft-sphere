@@ -1,0 +1,471 @@
+export type ServerStatus = 'offline' | 'starting' | 'online' | 'stopping';
+
+export type TunnelType = 'playit' | 'zerotier' | 'upnp' | 'lan' | 'vpn';
+
+export interface VpnAdapterInfo {
+  name: string;
+  provider:
+    | 'Radmin VPN'
+    | 'ZeroTier'
+    | 'Tailscale'
+    | 'Hamachi'
+    | 'NetBird'
+    | 'NordVPN'
+    | 'Windscribe'
+    | 'ExpressVPN'
+    | 'Proton VPN'
+    | 'hide.me'
+    | 'WireGuard'
+    | 'OpenVPN'
+    | 'VPN';
+  ip: string;
+}
+
+export interface VpnProviderInfo {
+  id: string;
+  name: string;
+  description: string;
+  requiresRegistration: boolean;
+  bundledInSetup: boolean;
+  downloadUrl: string;
+  websiteUrl: string;
+  detectedIp: string | null;
+  installed: boolean;
+}
+
+export type CoreSoftware =
+  | 'paper'
+  | 'purpur'
+  | 'folia'
+  | 'fabric'
+  | 'forge'
+  | 'neoforge'
+  | 'vanilla';
+
+export type PlayitState = 'idle' | 'claiming' | 'online' | 'error' | 'missing_binary';
+
+/** @deprecated Transitional alias for M2/M4/M5 unowned callers */
+export type LegacyTunnelType = 'local' | 'p2p-mesh' | 'wireguard';
+
+/** @deprecated Use CoreSoftware instead (kept until M2 migrates server-scanner/server-manager) */
+export type ServerSoftwareType = CoreSoftware | 'spigot';
+
+/** @deprecated Use TunnelType instead */
+export type P2PProtocol =
+  | 'craftsphere-p2p'
+  | 'wireguard'
+  | 'playit'
+  | 'upnp'
+  | 'lan'
+  | 'zerotier';
+
+export interface ServerMetrics {
+  cpuUsagePercent: number;
+  memoryUsedMb: number;
+  memoryMaxMb: number;
+  tps: number;
+  uptimeSeconds: number;
+}
+
+export interface Player {
+  name: string;
+  uuid?: string;
+  online?: boolean;
+  op?: boolean;
+  whitelisted?: boolean;
+  banned?: boolean;
+  ping?: number;
+}
+
+export interface PlayerRecord {
+  uuid: string;
+  name: string;
+  level?: number;
+  bypassesPlayerLimit?: boolean;
+  created?: string;
+  source?: string;
+  expires?: string;
+  reason?: string;
+}
+
+export interface ServerProperties {
+  'server-port'?: number;
+  'max-players'?: number;
+  'gamemode'?: 'survival' | 'creative' | 'adventure' | 'spectator';
+  'difficulty'?: 'peaceful' | 'easy' | 'normal' | 'hard';
+  'pvp'?: boolean;
+  'online-mode'?: boolean;
+  'white-list'?: boolean;
+  'motd'?: string;
+  'level-name'?: string;
+  'level-seed'?: string;
+  'view-distance'?: number;
+  'simulation-distance'?: number;
+  'allow-flight'?: boolean;
+  'enable-command-block'?: boolean;
+  'spawn-monsters'?: boolean;
+  'spawn-animals'?: boolean;
+  'spawn-protection'?: number;
+  'hardcore'?: boolean;
+  [key: string]: any;
+}
+
+export interface ServerCoreVersion {
+  id: string;
+  name: string;
+  software: ServerSoftwareType;
+  gameVersion: string;
+  build?: string;
+  downloadUrl?: string;
+}
+
+export interface ModGalleryImage {
+  url: string;
+  featured: boolean;
+  title?: string;
+  description?: string;
+}
+
+export type ModSource =
+  | 'all'
+  | 'modrinth'
+  | 'spigot'
+  | 'hangar'
+  | 'polymart'
+  | 'curseforge'
+  | 'ru_inside'
+  | 'bukkit'
+  | 'github'
+  | 'builtbybit'
+  | 'local';
+
+export interface ModItem {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  bodyMarkdown?: string;
+  iconUrl?: string;
+  gallery?: ModGalleryImage[];
+  downloads: number;
+  follows?: number;
+  ratingScore?: number;
+  rating?: number;
+  price?: string;
+  testedVersions?: string[];
+  author: string;
+  categories: string[];
+  clientSide: 'required' | 'optional' | 'unsupported';
+  serverSide: 'required' | 'optional' | 'unsupported';
+  installed?: boolean;
+  installedVersion?: string;
+  projectType: 'mod' | 'plugin' | 'modpack';
+  source: ModSource;
+  sourceUrl?: string;
+  downloadUrl?: string;
+  externalUrl?: string;
+  gameVersions?: string[];
+  dependencies?: string[];
+  fileSize?: number;
+}
+
+export type ModCatalogItem = ModItem;
+
+export interface SearchModsQuery {
+  query?: string;
+  version?: string;
+  loader?: string;
+  source?: ModSource;
+  category?: string;
+  offset?: number;
+  limit?: number;
+}
+
+export interface SearchModsResponse {
+  items: ModCatalogItem[];
+  total: number;
+  hasMore: boolean;
+  offset: number;
+}
+
+export interface InstalledModItem {
+  filename: string;
+  name: string;
+  id?: string;
+  source?: string;
+  version?: string;
+  sizeBytes: number;
+  enabled: boolean;
+  folder: 'mods' | 'plugins';
+}
+
+export interface PeerInfo {
+  id: string;
+  nickname: string;
+  connectedAt: string;
+  pingMs: number;
+  isHost: boolean;
+  address?: string;
+}
+
+/** @deprecated Use PeerInfo instead */
+export type P2PRoomPeer = PeerInfo;
+
+/** @deprecated Transition type until M4/M5 migrates FriendsTunnelPage & QuickSetupWizard */
+export interface P2PRoomSession {
+  roomCode: string;
+  shareUrl: string;
+  protocol: P2PProtocol;
+  peers: PeerInfo[];
+  isActive: boolean;
+  virtualIp: string;
+  serverPort: number;
+}
+
+export interface TunnelStatus {
+  enabled: boolean;
+  type: TunnelType | LegacyTunnelType;
+  isOnline: boolean;
+  address?: string;
+  roomCode?: string;
+  playitState?: PlayitState;
+  claimUrl?: string;
+  zerotierNetworkId?: string;
+  upnpExternalIp?: string;
+  error?: string;
+  peers?: PeerInfo[];
+  inviteLink?: string;
+  /** @deprecated Use address instead */
+  publicAddress: string;
+  /** @deprecated Use port from address/config */
+  port: number;
+  /** @deprecated */
+  latencyMs?: number;
+  /** @deprecated Use inviteLink instead */
+  shareUrl?: string;
+  /** @deprecated Use roomCode / peers / inviteLink directly */
+  p2pRoom?: P2PRoomSession;
+}
+
+export interface DeepLinkPayload {
+  url: string;
+  path: string;
+  code?: string;
+  action?: string;
+  proto?: TunnelType;
+  addr?: string;
+  net?: string;
+  params: Record<string, string>;
+}
+
+export interface InvitePayload {
+  code: string;
+  proto: TunnelType;
+  addr: string;
+  net?: string;
+  deepLink: string;
+  webLink?: string;
+  version?: string;
+  serverName?: string;
+}
+
+export interface AppSettings {
+  language: 'ru' | 'en';
+  onboardingCompleted: boolean;
+  curseforgeApiKey?: string;
+  tlauncherPath?: string;
+  autoCopyOnPlay: boolean;
+  themeMode: 'dark' | 'light';
+  layoutMode: 'bento' | 'asymmetric' | 'split';
+  accentPreset: 'emerald' | 'amber' | 'cyan' | 'custom';
+  customColors?: {
+    accent: string;
+    surface?: string;
+    background?: string;
+  };
+}
+
+export interface ZeroTierNetworkStatus {
+  id: string;
+  name: string;
+  status: 'DISCONNECTED' | 'REQUESTING_CONFIGURATION' | 'AUTH_WAIT' | 'OK' | 'ACCESS_DENIED' | 'NOT_FOUND';
+  type: 'PRIVATE' | 'PUBLIC';
+  mac: string;
+  assignedAddresses: string[];
+  virtualIp: string | null;
+  bridge: boolean;
+  broadcastEnabled: boolean;
+  portDeviceName: string;
+}
+
+export interface ZeroTierTunnelState {
+  serviceRunning: boolean;
+  nodeId: string | null;
+  version: string | null;
+  activeNetworks: ZeroTierNetworkStatus[];
+}
+
+export interface ServerProfile {
+  id: string;
+  name: string;
+  description?: string;
+  folderPath?: string;
+  software: ServerSoftwareType;
+  version: string;
+  port: number;
+  maxMemoryMb?: number;
+  createdAt?: string;
+  /** @deprecated Transition fields for M2/M4/M5 */
+  autoStart?: boolean;
+  lastPlayed?: string;
+  motd?: string;
+  isCurrent?: boolean;
+}
+
+export interface WorldData {
+  name: string;
+  sizeBytes: number;
+  lastModified: string;
+  isCurrent: boolean;
+}
+
+export interface ServerBackup {
+  id: string;
+  fileName: string;
+  sizeBytes: number;
+  createdAt: string;
+  comment?: string;
+}
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  isDirectory: boolean;
+  sizeBytes: number;
+  lastModified: string;
+}
+
+export interface ServerStartError {
+  title: string;
+  message: string;
+  solutions: string[];
+  logTail?: string[];
+  missingJavaVersion?: number;
+  timestamp: string;
+}
+
+export interface ServerFullState {
+  currentServerId: string;
+  servers: ServerProfile[];
+  status: ServerStatus;
+  metrics: ServerMetrics;
+  software: ServerSoftwareType;
+  version: string;
+  ip: string;
+  port: number;
+  tunnel: TunnelStatus;
+  playersOnline: Player[];
+  playerCount: number;
+  maxPlayers: number;
+  motd: string;
+  autoStart: boolean;
+  discordWebhookUrl?: string;
+  localAddress?: string;
+  lanAddress?: string;
+  onlineMode?: boolean;
+  lastError?: ServerStartError | null;
+}
+
+export interface ScannedServerInfo {
+  name: string;
+  serverDir: string;
+  software: ServerSoftwareType;
+  version: string;
+  jarName: string;
+  port: number;
+  motd: string;
+  worldsCount: number;
+  worlds: string[];
+  modsCount: number;
+  mods: string[];
+  pluginsCount: number;
+  plugins: string[];
+  opsCount: number;
+  whitelistCount: number;
+  hasEula: boolean;
+  eulaAccepted: boolean;
+  isValidServer?: boolean;
+  properties?: ServerProperties;
+  errors?: string[];
+  warnings?: string[];
+}
+
+export interface ImportServerRequest {
+  folderPath?: string;
+  targetDir?: string;
+  name?: string;
+}
+
+export interface ScanFolderRequest {
+  folderPath?: string;
+  targetDir?: string;
+}
+
+export interface CoreDownloadProgress {
+  software: ServerSoftwareType;
+  gameVersion: string;
+  percent: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  speedMb: number;
+  status: 'idle' | 'downloading' | 'completed' | 'error';
+  message?: string;
+}
+
+export interface AdaptiveMemoryRecommendation {
+  totalSystemMb: number;
+  freeSystemMb: number;
+  recommendedMb: number;
+  minMb: number;
+  maxMb: number;
+  recommendedFlag: string;
+  availableCpuCores: number;
+}
+
+export interface AutostartConfig {
+  enabled: boolean;
+  serverIds: string[];
+  isTaskRegistered?: boolean;
+}
+
+export type DimensionType = 'overworld' | 'the_nether' | 'nether' | 'the_end';
+
+export interface ChunkLoaderBot {
+  id: string;
+  name: string;
+  dimension: DimensionType;
+  x: number;
+  y: number;
+  z: number;
+  ping: number;
+  keepAlive: boolean;
+  status: 'active' | 'idle' | 'disconnected';
+  loadedChunksRadius: number;
+  createdAt: number;
+  lastHeartbeat: number;
+}
+
+export interface CreateBotPayload {
+  name: string;
+  dimension: DimensionType;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface TeleportBotPayload {
+  x: number;
+  y: number;
+  z: number;
+  dimension?: DimensionType;
+}

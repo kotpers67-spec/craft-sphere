@@ -1,0 +1,329 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ==========================================================================
+   SWISS CLEAN UI DESIGN SYSTEM TOKENS
+   Specification: /swiss-clean-ui & International Typographic Style
+   ========================================================================== */
+
+/* 1. Dark Theme — Deep Obsidian (#09090b) */
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-app: #09090b;
+  --bg-sidebar: #09090b;
+  --bg-header: #09090b;
+  --bg-card: #111114;
+  --bg-card-hover: #18181b;
+  --bg-panel: #141418;
+  --bg-input: #09090b;
+  --bg-subtle: rgba(255, 255, 255, 0.04);
+  --bg-subtle-hover: rgba(255, 255, 255, 0.08);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-medium: rgba(255, 255, 255, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --text-primary: #ffffff;
+  --text-secondary: rgba(255, 255, 255, 0.70);
+  --text-muted: rgba(255, 255, 255, 0.50);
+  --accent: #10b981;
+  --accent-hover: #059669;
+  --accent-soft: rgba(16, 185, 129, 0.14);
+  --emerald: #10b981;
+  --amber: #f59e0b;
+  --crimson: #ef4444;
+  --scrollbar-track: #09090b;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+}
+
+/* 2. Light Theme — Clean Snow (#ffffff / #f4f4f5) */
+[data-theme='light'] {
+  color-scheme: light;
+  --bg-app: #f4f4f5;
+  --bg-sidebar: #ffffff;
+  --bg-header: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-hover: #fafafa;
+  --bg-panel: #f4f4f5;
+  --bg-input: #f4f4f5;
+  --bg-subtle: rgba(0, 0, 0, 0.04);
+  --bg-subtle-hover: rgba(0, 0, 0, 0.07);
+  --border-subtle: rgba(0, 0, 0, 0.08);
+  --border-medium: rgba(0, 0, 0, 0.14);
+  --border-strong: rgba(0, 0, 0, 0.24);
+  --text-primary: #09090b;
+  --text-secondary: rgba(9, 9, 11, 0.70);
+  --text-muted: rgba(9, 9, 11, 0.50);
+  --accent: #059669;
+  --accent-hover: #047857;
+  --accent-soft: rgba(5, 150, 105, 0.12);
+  --emerald: #10b981;
+  --amber: #f59e0b;
+  --crimson: #ef4444;
+  --scrollbar-track: #f4f4f5;
+  --scrollbar-thumb: rgba(0, 0, 0, 0.16);
+}
+
+/* 3. Classic Theme — Slate (#0f172a) */
+[data-theme='classic'] {
+  color-scheme: dark;
+  --bg-app: #0f172a;
+  --bg-sidebar: #0b1120;
+  --bg-header: #0b1120;
+  --bg-card: #1e293b;
+  --bg-card-hover: #263449;
+  --bg-panel: #162032;
+  --bg-input: #0f172a;
+  --bg-subtle: rgba(255, 255, 255, 0.05);
+  --bg-subtle-hover: rgba(255, 255, 255, 0.09);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-medium: rgba(255, 255, 255, 0.15);
+  --border-strong: rgba(255, 255, 255, 0.24);
+  --text-primary: #f8fafc;
+  --text-secondary: rgba(248, 250, 252, 0.70);
+  --text-muted: rgba(248, 250, 252, 0.50);
+  --accent: #10b981;
+  --accent-hover: #059669;
+  --accent-soft: rgba(16, 185, 129, 0.14);
+  --emerald: #10b981;
+  --amber: #f59e0b;
+  --crimson: #ef4444;
+  --scrollbar-track: #0b1120;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+}
+
+/* 4. OLED Theme — Pitch Black (#000000) */
+[data-theme='oled'] {
+  color-scheme: dark;
+  --bg-app: #000000;
+  --bg-sidebar: #000000;
+  --bg-header: #000000;
+  --bg-card: #09090b;
+  --bg-card-hover: #121215;
+  --bg-panel: #050507;
+  --bg-input: #000000;
+  --bg-subtle: rgba(255, 255, 255, 0.04);
+  --bg-subtle-hover: rgba(255, 255, 255, 0.08);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-medium: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.26);
+  --text-primary: #ffffff;
+  --text-secondary: rgba(255, 255, 255, 0.70);
+  --text-muted: rgba(255, 255, 255, 0.50);
+  --accent: #10b981;
+  --accent-hover: #34d399;
+  --accent-soft: rgba(16, 185, 129, 0.16);
+  --emerald: #10b981;
+  --amber: #f59e0b;
+  --crimson: #ef4444;
+  --scrollbar-track: #000000;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.18);
+}
+
+/* ==========================================================================
+   BASE & TYPOGRAPHY STANDARDS
+   ========================================================================== */
+@layer base {
+  body {
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    font-family: 'Inter', 'Geist', system-ui, -apple-system, sans-serif;
+    @apply antialiased overflow-x-hidden;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 3px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--border-strong);
+  }
+}
+
+/* ==========================================================================
+   SWISS CLEAN UI ARCHITECTURAL SURFACES
+   Zero blurry spheres, zero neon gradients, strict 4px/8px grid
+   ========================================================================== */
+.swiss-ambient-bg {
+  position: relative;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  min-height: 100vh;
+}
+
+.swiss-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.swiss-card:hover {
+  border-color: var(--border-medium);
+}
+
+.swiss-panel {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+.swiss-hairline {
+  border-color: var(--border-subtle);
+}
+
+/* Monospace & Tabular Alignment */
+.font-mono,
+code,
+pre,
+[data-tabular] {
+  font-feature-settings: "tnum" 1, "cv05" 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   ADAPTIVE THEME UTILITY OVERRIDES (LIGHT / CLASSIC / OLED)
+   Ensures secondary pages remain 100% readable across all 4 themes
+   ========================================================================== */
+
+/* Light Theme Overrides */
+[data-theme='light'] .bg-\[\#0a0b0c\],
+[data-theme='light'] .bg-\[\#090a0c\],
+[data-theme='light'] .bg-\[\#090b0e\] {
+  background-color: var(--bg-app) !important;
+}
+[data-theme='light'] .bg-\[\#0d0f12\],
+[data-theme='light'] .bg-\[\#0d0f12\]\/95 {
+  background-color: var(--bg-sidebar) !important;
+}
+[data-theme='light'] .bg-\[\#121417\],
+[data-theme='light'] .bg-\[\#12141a\],
+[data-theme='light'] .bg-\[\#14171d\],
+[data-theme='light'] .bg-\[\#0e1116\],
+[data-theme='light'] .bg-slate-900\/60,
+[data-theme='light'] .bg-slate-900\/40 {
+  background-color: var(--bg-card) !important;
+}
+[data-theme='light'] .bg-\[\#0e1013\],
+[data-theme='light'] .bg-\[\#16191f\],
+[data-theme='light'] .bg-\[\#181b20\],
+[data-theme='light'] .bg-\[\#151921\],
+[data-theme='light'] .bg-\[\#14171c\],
+[data-theme='light'] .bg-slate-800,
+[data-theme='light'] .bg-slate-800\/80,
+[data-theme='light'] .bg-black\/40 {
+  background-color: var(--bg-panel) !important;
+}
+[data-theme='light'] .border-white\/5,
+[data-theme='light'] .border-white\/10,
+[data-theme='light'] .border-white\/15,
+[data-theme='light'] .border-white\/20,
+[data-theme='light'] .border-slate-800,
+[data-theme='light'] .border-slate-700 {
+  border-color: var(--border-subtle) !important;
+}
+[data-theme='light'] .text-white,
+[data-theme='light'] .text-slate-100 {
+  color: var(--text-primary) !important;
+}
+[data-theme='light'] .text-slate-200,
+[data-theme='light'] .text-slate-300 {
+  color: var(--text-secondary) !important;
+}
+[data-theme='light'] .text-slate-400,
+[data-theme='light'] .text-slate-500 {
+  color: var(--text-muted) !important;
+}
+[data-theme='light'] .bg-white\/5,
+[data-theme='light'] .bg-white\/10,
+[data-theme='light'] .bg-white\/\[0\.02\],
+[data-theme='light'] .bg-white\/\[0\.03\] {
+  background-color: var(--bg-subtle) !important;
+}
+[data-theme='light'] .hover\:bg-white\/5:hover,
+[data-theme='light'] .hover\:bg-white\/10:hover {
+  background-color: var(--bg-subtle-hover) !important;
+}
+/* Keep primary filled buttons white text in Light theme */
+[data-theme='light'] .bg-blue-600,
+[data-theme='light'] .bg-emerald-600,
+[data-theme='light'] .bg-rose-600,
+[data-theme='light'] .bg-amber-600 {
+  color: #ffffff !important;
+}
+[data-theme='light'] .bg-blue-600 .text-white,
+[data-theme='light'] .bg-emerald-600 .text-white,
+[data-theme='light'] .bg-rose-600 .text-white {
+  color: #ffffff !important;
+}
+[data-theme='light'] input,
+[data-theme='light'] textarea,
+[data-theme='light'] select {
+  background-color: var(--bg-input) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-medium) !important;
+}
+
+/* Classic Theme Overrides */
+[data-theme='classic'] .bg-\[\#0a0b0c\],
+[data-theme='classic'] .bg-\[\#090a0c\],
+[data-theme='classic'] .bg-\[\#090b0e\] {
+  background-color: var(--bg-app) !important;
+}
+[data-theme='classic'] .bg-\[\#0d0f12\],
+[data-theme='classic'] .bg-\[\#0d0f12\]\/95 {
+  background-color: var(--bg-sidebar) !important;
+}
+[data-theme='classic'] .bg-\[\#121417\],
+[data-theme='classic'] .bg-\[\#12141a\],
+[data-theme='classic'] .bg-\[\#14171d\],
+[data-theme='classic'] .bg-\[\#0e1116\] {
+  background-color: var(--bg-card) !important;
+}
+[data-theme='classic'] .border-white\/5,
+[data-theme='classic'] .border-white\/10,
+[data-theme='classic'] .border-white\/15,
+[data-theme='classic'] .border-white\/20 {
+  border-color: var(--border-subtle) !important;
+}
+
+/* OLED Theme Overrides */
+[data-theme='oled'] .bg-\[\#0a0b0c\],
+[data-theme='oled'] .bg-\[\#0d0f12\],
+[data-theme='oled'] .bg-\[\#0d0f12\]\/95 {
+  background-color: #000000 !important;
+}
+[data-theme='oled'] .bg-\[\#121417\],
+[data-theme='oled'] .bg-\[\#12141a\],
+[data-theme='oled'] .bg-\[\#14171d\],
+[data-theme='oled'] .bg-\[\#0e1116\] {
+  background-color: #09090b !important;
+}
+[data-theme='oled'] .border-white\/5,
+[data-theme='oled'] .border-white\/10,
+[data-theme='oled'] .border-white\/15,
+[data-theme='oled'] .border-white\/20 {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Terminal Viewport Fix */
+.xterm .xterm-viewport {
+  overflow-y: auto !important;
+}
