@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CraftSphere — Локальная студия серверов Minecraft</title>
+  <meta name="description" content="CraftSphere Studio — локальная студия для запуска, настройки и публикации серверов Minecraft на Windows x64. 7 ядер, Playit/Radmin, бот с 3D-видом и автообновления.">
+  <link rel="icon" type="image/png" href="./icon.png">
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #09090b;
+      --surface: #09090b;
+      --surface-alt: #111114;
+      --border: rgba(255, 255, 255, 0.08);
+      --text-primary: rgba(255, 255, 255, 1);
+      --text-secondary: rgba(255, 255, 255, 0.7);
+      --text-muted: rgba(255, 255, 255, 0.5);
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --accent-text: #ffffff;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    :root[data-theme="light"] {
+      --bg: #ffffff;
+      --surface: #ffffff;
+      --surface-alt: #f4f4f5;
+      --border: rgba(0, 0, 0, 0.08);
+      --text-primary: rgba(9, 9, 11, 1);
+      --text-secondary: rgba(9, 9, 11, 0.7);
+      --text-muted: rgba(9, 9, 11, 0.5);
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-text: #ffffff;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) {
+        --bg: #ffffff;
+        --surface: #ffffff;
+        --surface-alt: #f4f4f5;
+        --border: rgba(0, 0, 0, 0.08);
+        --text-primary: rgba(9, 9, 11, 1);
+        --text-secondary: rgba(9, 9, 11, 0.7);
+        --text-muted: rgba(9, 9, 11, 0.5);
+        --accent: #2563eb;
+        --accent-hover: #1d4ed8;
+        --accent-text: #ffffff;
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text-primary);
+      font-family: var(--sans);
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.5;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .container {
+      width: min(100%, 1120px);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Topbar */
+    .topbar {
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 64px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .brand img {
+      width: 24px;
+      height: 24px;
+      display: block;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .nav a:hover {
+      color: var(--text-primary);
+    }
+
+    .theme-btn {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+
+    .theme-btn:hover {
+      color: var(--text-primary);
+      border-color: var(--text-muted);
+    }
+
+    /* Swiss Asymmetric Hero */
+    .hero {
+      border-bottom: 1px solid var(--border);
+      padding: 72px 0;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+      gap: 48px;
+      align-items: start;
+    }
+
+    .kicker {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--emerald);
+      margin-bottom: 16px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--emerald);
+    }
+
+    h1 {
+      margin: 0 0 20px;
+      font-size: clamp(32px, 5vw, 56px);
+      font-weight: 700;
+      line-height: 1.04;
+      letter-spacing: -0.03em;
+      text-wrap: balance;
+    }
+
+    .lead {
+      margin: 0 0 32px;
+      font-size: 17px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+      max-width: 60ch;
+      text-wrap: pretty;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 0 20px;
+      border-radius: 4px;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .btn-secondary {
+      background: transparent;
+      color: var(--text-primary);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--text-muted);
+    }
+
+    .meta-strip {
+      margin-top: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 24px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Spec column (left 4 cols) */
+    .spec-list {
+      border-top: 1px solid var(--border);
+    }
+
+    .spec-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+
+    .spec-key {
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+    }
+
+    .spec-val {
+      font-family: var(--mono);
+      color: var(--text-primary);
+      text-align: right;
+    }
+
+    /* Section Grid */
+    .section {
+      border-bottom: 1px solid var(--border);
+      padding: 64px 0;
+    }
+
+    .section-header {
+      display: grid;
+      grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+      gap: 48px;
+      margin-bottom: 40px;
+      align-items: end;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+      text-wrap: balance;
+    }
+
+    .section-desc {
+      margin: 0;
+      font-size: 15px;
+      color: var(--text-secondary);
+      text-wrap: pretty;
+    }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-top: 1px solid var(--border);
+      border-left: 1px solid var(--border);
+    }
+
+    .feature-cell {
+      padding: 24px;
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .feature-num {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+    }
+
+    .feature-title {
+      margin: 0 0 8px;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .feature-text {
+      margin: 0;
+      font-size: 14px;
+      color: var(--text-secondary);
+      line-height: 1.55;
+      text-wrap: pretty;
+    }
+
+    /* Steps */
+    .steps-list {
+      border-top: 1px solid var(--border);
+    }
+
+    .step-row {
+      display: grid;
+      grid-template-columns: 80px minmax(0, 1fr) minmax(0, 2fr);
+      gap: 24px;
+      padding: 20px 0;
+      border-bottom: 1px solid var(--border);
+      align-items: baseline;
+    }
+
+    .step-code {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .step-title {
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .step-desc {
+      font-size: 14px;
+      color: var(--text-secondary);
+      text-wrap: pretty;
+    }
+
+    /* Footer */
+    .footer {
+      padding: 32px 0;
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    @media (max-width: 860px) {
+      .hero-grid,
+      .section-header,
+      .step-row {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 20px;
+      }
+      .features-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .nav {
+        display: none;
+      }
+      .hero {
+        padding: 48px 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top">
+        <img src="./icon.png" alt="CraftSphere">
+        <span>CraftSphere</span>
+      </a>
+      <nav class="nav">
+        <a href="#features">Возможности</a>
+        <a href="#quickstart">Быстрый старт</a>
+        <a href="https://github.com/kotpers67-spec/craft-sphere" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+      <button id="themeToggle" class="theme-btn" type="button">Тема: Авто</button>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="status-pill"><span class="dot"></span><span id="releaseBadge">STABLE • v1.4.0</span></div>
+          <div class="spec-list">
+            <div class="spec-row"><span class="spec-key">Платформа</span><span class="spec-val">Windows 10/11 x64</span></div>
+            <div class="spec-row"><span class="spec-key">Движок</span><span class="spec-val">Rust + Fastify + Electron</span></div>
+            <div class="spec-row"><span class="spec-key">Ядра MC</span><span class="spec-val">7 (Paper — Vanilla)</span></div>
+            <div class="spec-row"><span class="spec-key">Туннели</span><span class="spec-val">Playit.gg / Radmin VPN</span></div>
+            <div class="spec-row"><span class="spec-key">Размер</span><span id="specSize" class="spec-val">246.3 МБ</span></div>
+            <div class="spec-row"><span class="spec-key">Лицензия</span><span class="spec-val">MIT Open Source</span></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="kicker">Локальная студия серверов Minecraft</div>
+          <h1>Запускайте сервер с друзьями за 60 секунд.</h1>
+          <p class="lead">
+            CraftSphere автоматизирует установку Java, скачивание ядер, настройку модов и плагинов, публикацию через Playit.gg или Radmin VPN и управление игроками без ручной рутины.
+          </p>
+          <div class="actions">
+            <a id="downloadBtn" class="btn btn-primary" href="https://github.com/kotpers67-spec/craft-sphere/releases/download/v1.4.0/CraftSphere-Setup-1.4.0.exe">
+              Скачать CraftSphere <span id="btnVersion">v1.4.0</span> (.exe)
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/kotpers67-spec/craft-sphere/releases/latest" target="_blank" rel="noopener noreferrer">
+              Список изменений
+            </a>
+          </div>
+          <div class="meta-strip">
+            <span id="metaFile">Файл: CraftSphere-Setup-1.4.0.exe</span>
+            <span id="metaDate">Релиз: GitHub Releases</span>
+            <span>Автообновление: встроено</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <div class="kicker">01 / Функциональность</div>
+            <h2>Всё для хостинга на вашем ПК</h2>
+          </div>
+          <p class="section-desc">
+            Никакой абонентской платы за хостинг: сервер работает на вашем компьютере с нативным Rust-ядром мониторинга и изоляцией портов.
+          </p>
+        </div>
+
+        <div class="features-grid">
+          <div class="feature-cell">
+            <div class="feature-num">01</div>
+            <h3 class="feature-title">7 ядер и автоподбор Java</h3>
+            <p class="feature-text">Paper, Purpur, Fabric, Forge, NeoForge, Spigot и Vanilla. Изолированная загрузка Adoptium JDK 8, 17 или 21 под выбранную версию.</p>
+          </div>
+          <div class="feature-cell">
+            <div class="feature-num">02</div>
+            <h3 class="feature-title">Туннели без проброса портов</h3>
+            <p class="feature-text">Встроенный агент Playit.gg, интеграция Radmin VPN и комнаты с кодом приглашения для друзей.</p>
+          </div>
+          <div class="feature-cell">
+            <div class="feature-num">03</div>
+            <h3 class="feature-title">Бот с видом от 1-го лица</h3>
+            <p class="feature-text">Встроенный Minecraft-бот с 3D-камерой, управлением WASD и мышью, записью макросов и таймлайном действий.</p>
+          </div>
+          <div class="feature-cell">
+            <div class="feature-num">04</div>
+            <h3 class="feature-title">Инвентарь и эффекты игроков</h3>
+            <p class="feature-text">Редактирование слотов, эндер-сундука и эффектов игроков с локальными текстурами даже при выключенном сервере.</p>
+          </div>
+          <div class="feature-cell">
+            <div class="feature-num">05</div>
+            <h3 class="feature-title">Файлы, поиск и плагины</h3>
+            <p class="feature-text">Поиск по именам и содержимому конфигов сервера, а также установка плагинов и модов из Modrinth, Hangar и Spiget.</p>
+          </div>
+          <div class="feature-cell">
+            <div class="feature-num">06</div>
+            <h3 class="feature-title">Автообновления с GitHub</h3>
+            <p class="feature-text">Проверка новых версий в 1 клик из настроек и автоматическая установка обновлений с возможностью отключения.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div>
+            <div class="kicker">02 / Начало работы</div>
+            <h2>Три шага до первого запуска</h2>
+          </div>
+          <p class="section-desc">
+            Установщик содержит все компоненты студии. Java и выбранное ядро Minecraft скачиваются автоматически при первом создании мира.
+          </p>
+        </div>
+
+        <div class="steps-list">
+          <div class="step-row">
+            <div class="step-code">STEP 01</div>
+            <div class="step-title">Установите CraftSphere</div>
+            <div class="step-desc">Запустите <code>CraftSphere-Setup-1.4.0.exe</code> и выберите каталог установки. Внутри уже есть Playit.gg и Radmin VPN.</div>
+          </div>
+          <div class="step-row">
+            <div class="step-code">STEP 02</div>
+            <div class="step-title">Создайте сервер</div>
+            <div class="step-desc">Выберите ядро (например, Paper или Fabric) и версию игры — программа сама подготовит нужную Java и файл запуска.</div>
+          </div>
+          <div class="step-row">
+            <div class="step-code">STEP 03</div>
+            <div class="step-title">Поделитесь адресом</div>
+            <div class="step-desc">Включите туннель Playit или комнату в разделе «Друзья» и отправьте код приглашения участникам.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>CRAFTSPHERE STUDIO • MIT LICENSE</span>
+      <a href="https://github.com/kotpers67-spec/craft-sphere" target="_blank" rel="noopener noreferrer">github.com/kotpers67-spec/craft-sphere</a>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const toggle = document.getElementById('themeToggle');
+      const modes = ['auto', 'dark', 'light'];
+      const labels = { auto: 'Тема: Авто', dark: 'Тема: Тёмная', light: 'Тема: Светлая' };
+      let current = localStorage.getItem('cs_web_theme') || 'auto';
+
+      function applyTheme(mode) {
+        current = modes.includes(mode) ? mode : 'auto';
+        if (current === 'auto') {
+          root.removeAttribute('data-theme');
+        } else {
+          root.setAttribute('data-theme', current);
+        }
+        toggle.textContent = labels[current];
+        localStorage.setItem('cs_web_theme', current);
+      }
+
+      toggle.addEventListener('click', function () {
+        const next = modes[(modes.indexOf(current) + 1) % modes.length];
+        applyTheme(next);
+      });
+      applyTheme(current);
+
+      fetch('https://api.github.com/repos/kotpers67-spec/craft-sphere/releases/latest')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !data.tag_name) return;
+          const assets = Array.isArray(data.assets) ? data.assets : [];
+          const exe = assets.find(function (a) { return a && /\.exe$/i.test(a.name || ''); });
+          const ver = data.tag_name;
+          document.getElementById('releaseBadge').textContent = 'STABLE • ' + ver;
+          document.getElementById('btnVersion').textContent = ver;
+          if (exe) {
+            document.getElementById('downloadBtn').href = exe.browser_download_url;
+            document.getElementById('metaFile').textContent = 'Файл: ' + exe.name;
+            if (exe.size) {
+              document.getElementById('specSize').textContent = (exe.size / (1024 * 1024)).toFixed(1) + ' МБ';
+            }
+          }
+          if (data.published_at) {
+            document.getElementById('metaDate').textContent = 'Обновлено: ' + new Date(data.published_at).toLocaleDateString('ru-RU');
+          }
+        })
+        .catch(function () {});
+    })();
+  </script>
+</body>
+</html>
