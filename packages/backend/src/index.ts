@@ -594,7 +594,31 @@ app.post('/api/tunnel/room/join', async (req, reply) => {
   }
 
   const relayBase = (body?.relayUrl || '').trim().replace(/\/+$/, '');
-  if (relayBase) {
+  const isSafeHttpsRelay = (() => {
+    if (!relayBase) return false;
+    try {
+      const u = new URL(relayBase);
+      if (u.protocol !== 'https:') return false;
+      const h = u.hostname.toLowerCase();
+      if (
+        h === 'localhost' ||
+        h.endsWith('.local') ||
+        /^127\./.test(h) ||
+        /^10\./.test(h) ||
+        /^192\.168\./.test(h) ||
+        /^169\.254\./.test(h) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+        h === '::1' ||
+        h.startsWith('[')
+      ) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  if (isSafeHttpsRelay) {
     try {
       const res = await fetch(`${relayBase}/api/rooms/${encodeURIComponent(cleanCode)}`, {
         signal: AbortSignal.timeout(8000),
