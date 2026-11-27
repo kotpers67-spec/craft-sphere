@@ -1,21 +1,62 @@
-MIT License
+CraftSphere Studio Source-Available Non-Commercial License
+Copyright (c) 2026 kotpers67-spec (CraftSphere Studio Author). All rights reserved.
 
-Copyright (c) 2026 CraftSphere Team
+Official repository: https://github.com/kotpers67-spec/craft-sphere
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. DEFINITIONS
+"Software" means CraftSphere Studio, its source code, builds, installers, assets,
+documentation, and any related files in the official repository.
+"Author" means the copyright holder (kotpers67-spec).
+"Contribution" means any modification, improvement, patch, plugin, or mod
+submitted to the official repository (e.g., via Pull Request).
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+2. PERMITTED USES
+Subject to the restrictions in Section 3, you are permitted to:
+- View and study the source code of the Software.
+- Use official releases of the Software free of charge for personal,
+  non-commercial purposes.
+- Write plugins, mods, extensions, and local modifications for the Software.
+- Propose improvements and submit Contributions (Pull Requests) to the Author's
+  official repository. By submitting a Contribution, you grant the Author a
+  perpetual, worldwide, royalty-free, irrevocable license to use, modify, and
+  distribute your Contribution as part of the Software, including commercially.
 
+3. RESTRICTIONS (STRICTLY PROHIBITED)
+Except for the Author, NO third party may:
+- Create, publish, or distribute independent forks, standalone modified versions,
+  repackaged builds, or derivative products based on the Software, whether under
+  the CraftSphere name or any other name.
+- Use the Software, its source code, or any derivative work for any commercial
+  purpose or financial gain — including selling, licensing, monetizing, bundling
+  in paid products, operating paid hosting/SaaS services, or displaying paid ads.
+- Remove or alter copyright notices or this license.
+
+4. RESERVED RIGHTS OF THE AUTHOR
+All exclusive commercial, distribution, and derivative rights belong solely to
+the Author. Commercial use or creation of custom distributions is permitted ONLY
+with explicit prior written permission from the Author.
+
+5. DISCLAIMER
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE
+SOFTWARE OR ITS USE.
+
+---
+
+Лицензия CraftSphere Studio (некоммерческая, с открытым кодом)
+Copyright (c) 2026 kotpers67-spec (Автор CraftSphere Studio). Все права защищены.
+
+1. РАЗРЕШЕНО:
+- Просматривать исходный код и бесплатно использовать официальные версии
+  программы в личных некоммерческих целях.
+- Писать моды, плагины, расширения и локальные доработки.
+- Предлагать улучшения и отправлять Pull Request в официальный репозиторий
+  автора (https://github.com/kotpers67-spec/craft-sphere).
+
+2. ЗАПРЕЩЕНО ВСЕМ, КРОМЕ АВТОРА (kotpers67-spec):
+- Создавать и распространять собственные версии, сборки, форки или производные
+  продукты на базе CraftSphere Studio.
+- Использовать программу, её код или доработки для заработка, продажи,
+  монетизации и любых коммерческих целей без письменного разрешения автора.
