@@ -2,6 +2,10 @@
 
 Локальная десктопная студия для создания, настройки, управления и публикации серверов **Minecraft** без лишней рутины и аренды хостинга.
 
+- **Официальный сайт:** https://craftsphere-render-relay.onrender.com/
+- **Прямое скачивание (.exe):** https://craftsphere-render-relay.onrender.com/download
+- **Telegram для связи:** [@SantiLA213](https://t.me/SantiLA213)
+
 Стек: **Electron + Fastify (TypeScript) + React + Tailwind CSS + Rust (`napi-rs` + `tao`/`wry`)**.
 
 ---
