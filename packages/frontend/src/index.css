@@ -327,3 +327,261 @@ pre,
 .xterm .xterm-viewport {
   overflow-y: auto !important;
 }
+
+/* ==========================================================================
+   SWA WINDOWS UI + PRESETS (SWA / MINECRAFT / NEW YEAR / LEGACY)
+   ========================================================================== */
+
+/* Скрытые скроллбары по swa-windows-ui (кроме legacy) */
+[data-preset]:not([data-preset='legacy']) * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+[data-preset]:not([data-preset='legacy']) *::-webkit-scrollbar {
+  display: none;
+}
+
+/* Отключение/упрощение анимаций по настройке плотности */
+[data-anim='minimal'] *,
+[data-anim='minimal'] *::before,
+[data-anim='minimal'] *::after {
+  animation-duration: 150ms !important;
+  transition-duration: 120ms !important;
+}
+
+[data-anim='minimal'] .animate-pulse,
+[data-anim='minimal'] .animate-bounce,
+[data-anim='minimal'] .animate-ping {
+  animation: none !important;
+}
+
+[data-anim='off'] *,
+[data-anim='off'] *::before,
+[data-anim='off'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 1. SWA (Новый вид по умолчанию) */
+[data-preset='swa'] {
+  --swa-shadow-dark: rgba(0, 0, 0, 0.55);
+  --swa-shadow-light: rgba(255, 255, 255, 0.045);
+  --swa-rim-top: rgba(255, 255, 255, 0.085);
+}
+
+[data-preset='swa'][data-theme='dark'],
+[data-preset='swa'][data-theme='classic'] {
+  --bg-app: #121316;
+  --bg-sidebar: #0d0e11;
+  --bg-header: #0d0e11;
+  --bg-card: #181a1f;
+  --bg-card-hover: #1e2128;
+  --bg-panel: #15171c;
+  --bg-input: #0d0e11;
+  --border-subtle: rgba(255, 255, 255, 0.075);
+  --border-medium: rgba(255, 255, 255, 0.13);
+  --text-primary: #f4f4f6;
+  --text-secondary: #c2c5ce;
+  --text-muted: #8a8f9e;
+}
+
+[data-preset='swa'][data-theme='light'] {
+  --bg-app: #e9ecf0;
+  --bg-sidebar: #dde1e7;
+  --bg-header: #dde1e7;
+  --bg-card: #f2f4f7;
+  --bg-card-hover: #ffffff;
+  --bg-panel: #e4e8ee;
+  --bg-input: #dde1e7;
+  --border-subtle: rgba(15, 23, 42, 0.085);
+  --border-medium: rgba(15, 23, 42, 0.14);
+  --swa-shadow-dark: rgba(15, 23, 42, 0.12);
+  --swa-shadow-light: rgba(255, 255, 255, 0.88);
+  --swa-rim-top: rgba(255, 255, 255, 0.92);
+}
+
+[data-preset='swa'][data-theme='oled'] {
+  --bg-app: #000000;
+  --bg-sidebar: #000000;
+  --bg-header: #000000;
+  --bg-card: #0b0b0e;
+  --bg-card-hover: #131318;
+  --bg-panel: #060608;
+  --bg-input: #000000;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-medium: rgba(255, 255, 255, 0.16);
+  --text-primary: #ffffff;
+  --text-secondary: #c2c5ce;
+  --text-muted: #8a8f9e;
+  --swa-shadow-dark: rgba(0, 0, 0, 0.85);
+  --swa-shadow-light: rgba(255, 255, 255, 0.035);
+  --swa-rim-top: rgba(255, 255, 255, 0.10);
+}
+
+/* SWA 4-level tactile neumorphic elevation */
+[data-preset='swa'] .swiss-panel {
+  box-shadow:
+    0 4px 12px var(--swa-shadow-dark),
+    -2px -2px 6px var(--swa-shadow-light),
+    inset 0 1px 0 var(--swa-rim-top);
+}
+
+[data-preset='swa'] .swiss-card {
+  box-shadow:
+    0 8px 20px var(--swa-shadow-dark),
+    -3px -3px 8px var(--swa-shadow-light),
+    inset 0 1px 0 var(--swa-rim-top);
+}
+
+[data-preset='swa'] .swiss-card:hover {
+  box-shadow:
+    0 12px 28px var(--swa-shadow-dark),
+    -4px -4px 10px var(--swa-shadow-light),
+    inset 0 1px 0 var(--swa-rim-top);
+}
+
+[data-preset='swa'] input,
+[data-preset='swa'] textarea,
+[data-preset='swa'] select {
+  box-shadow:
+    inset 0 2px 4px var(--swa-shadow-dark),
+    inset 0 -1px 0 var(--swa-shadow-light);
+}
+
+/* SWA Ambient glow visibility behind content */
+[data-preset='swa'][data-ambient='on'] .swiss-ambient-bg {
+  background-color: transparent;
+}
+
+[data-preset='swa'] body,
+[data-preset='newyear'] body {
+  font-family: 'Onest', 'Segoe UI', system-ui, sans-serif;
+}
+
+[data-preset='swa'] .font-mono,
+[data-preset='newyear'] .font-mono {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-preset='swa'] button,
+[data-preset='newyear'] button {
+  transition: transform 90ms cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+
+[data-preset='swa'] button:active:not(:disabled),
+[data-preset='newyear'] button:active:not(:disabled) {
+  transform: translateY(1px) scale(0.975);
+}
+
+[data-preset='swa'][data-glass='on'] header,
+[data-preset='newyear'][data-glass='on'] header {
+  background-color: color-mix(in srgb, var(--bg-header) 74%, transparent) !important;
+  backdrop-filter: blur(var(--lg-blur, 14px)) saturate(165%);
+  -webkit-backdrop-filter: blur(var(--lg-blur, 14px)) saturate(165%);
+}
+
+[data-preset='swa'][data-glass='on'] aside,
+[data-preset='newyear'][data-glass='on'] aside {
+  background-color: color-mix(in srgb, var(--bg-sidebar) 74%, transparent) !important;
+  backdrop-filter: blur(var(--lg-blur, 14px)) saturate(165%);
+  -webkit-backdrop-filter: blur(var(--lg-blur, 14px)) saturate(165%);
+}
+
+/* 2. MINECRAFT (Во всех меню, карточках, кнопках и инпутах) */
+[data-preset='minecraft'] {
+  --bg-app: #18181b;
+  --bg-sidebar: #121214;
+  --bg-header: #121214;
+  --bg-card: #27272c;
+  --bg-card-hover: #303036;
+  --bg-panel: #1f1f24;
+  --bg-input: #101012;
+  --border-subtle: #0a0a0c;
+  --border-medium: #000000;
+  --border-strong: #55ff55;
+  --text-primary: #ffffff;
+  --text-secondary: #d4d4d8;
+  --text-muted: #9ca3af;
+  --accent: #3c8527;
+  --accent-hover: #499e30;
+  --accent-soft: rgba(85, 255, 85, 0.16);
+}
+
+[data-preset='minecraft'] body {
+  font-family: 'JetBrains Mono', 'Consolas', monospace;
+  image-rendering: pixelated;
+}
+
+[data-preset='minecraft'] h1,
+[data-preset='minecraft'] h2,
+[data-preset='minecraft'] h3 {
+  font-family: 'Press Start 2P', 'JetBrains Mono', monospace;
+  letter-spacing: 0.02em;
+  text-shadow: 2px 2px 0 #000000;
+}
+
+[data-preset='minecraft'] .rounded,
+[data-preset='minecraft'] .rounded-md,
+[data-preset='minecraft'] .rounded-lg,
+[data-preset='minecraft'] .rounded-xl,
+[data-preset='minecraft'] .rounded-2xl,
+[data-preset='minecraft'] button,
+[data-preset='minecraft'] input,
+[data-preset='minecraft'] select,
+[data-preset='minecraft'] textarea {
+  border-radius: 0 !important;
+}
+
+[data-preset='minecraft'] button {
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.18),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.45),
+    0 2px 0 #000000 !important;
+}
+
+[data-preset='minecraft'] button:active:not(:disabled) {
+  transform: translateY(2px) !important;
+  box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.45) !important;
+}
+
+/* 3. НОВЫЙ ГОД (Зимняя палитра, гирлянда, снег на кнопках во всех меню) */
+[data-preset='newyear'] {
+  --bg-app: #0a1220;
+  --bg-sidebar: #070d18;
+  --bg-header: #070d18;
+  --bg-card: #111d33;
+  --bg-card-hover: #162540;
+  --bg-panel: #0e1729;
+  --bg-input: #070d18;
+  --border-subtle: rgba(186, 230, 253, 0.14);
+  --border-medium: rgba(186, 230, 253, 0.24);
+  --border-strong: rgba(186, 230, 253, 0.38);
+  --text-primary: #f0f7ff;
+  --text-secondary: #bfd4ee;
+  --text-muted: #7c98be;
+  --accent: #38bdf8;
+  --accent-hover: #0ea5e9;
+  --accent-soft: rgba(56, 189, 248, 0.16);
+}
+
+[data-preset='newyear'] button {
+  position: relative;
+}
+
+@keyframes swaGarlandTwinkle {
+  0% { opacity: 0.4; transform: scale(0.88); }
+  100% { opacity: 1; transform: scale(1.1); }
+}

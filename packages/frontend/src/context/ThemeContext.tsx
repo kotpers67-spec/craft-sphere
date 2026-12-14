@@ -3,6 +3,21 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 export type ThemeId = 'dark' | 'light' | 'classic' | 'oled';
 export type LayoutId = 'bento' | 'asymmetric' | 'split';
 export type AccentPresetId = 'emerald' | 'amber' | 'cyan' | 'custom';
+export type PresetId = 'swa' | 'minecraft' | 'newyear' | 'legacy';
+export type AnimationDensity = 'full' | 'minimal' | 'off';
+
+export interface PresetOption {
+  id: PresetId;
+  name: string;
+  description: string;
+}
+
+export const PRESETS: PresetOption[] = [
+  { id: 'swa', name: 'SWA (Новый)', description: 'Тактильный неоморфизм и стекло SWA Windows UI' },
+  { id: 'minecraft', name: 'Minecraft', description: 'Пиксельные блоки, XP-акценты и звуки' },
+  { id: 'newyear', name: 'Новый год', description: 'Зимняя палитра, гирлянда и падающий снег' },
+  { id: 'legacy', name: 'Старый вид', description: 'Классический дизайн без новых эффектов' },
+];
 
 export interface ThemeOption {
   id: ThemeId;
@@ -149,6 +164,19 @@ interface ThemeContextType {
   accentPresets: AccentPreset[];
   customColors: CustomColors;
   setCustomColors: (colors: CustomColors) => void;
+  preset: PresetId;
+  setPreset: (preset: PresetId) => void;
+  presets: PresetOption[];
+  glassEnabled: boolean;
+  setGlassEnabled: (v: boolean) => void;
+  glassBlur: number;
+  setGlassBlur: (v: number) => void;
+  ambientEnabled: boolean;
+  setAmbientEnabled: (v: boolean) => void;
+  animationDensity: AnimationDensity;
+  setAnimationDensity: (v: AnimationDensity) => void;
+  soundEnabled: boolean;
+  setSoundEnabled: (v: boolean) => void;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
@@ -177,6 +205,33 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return { accent: '#10b981' };
   });
 
+  const [preset, setPresetState] = useState<PresetId>(() => {
+    const saved = localStorage.getItem('craftsphere_preset') as PresetId;
+    return saved && PRESETS.some((p) => p.id === saved) ? saved : 'swa';
+  });
+
+  const [glassEnabled, setGlassEnabledState] = useState<boolean>(() => {
+    return localStorage.getItem('craftsphere_glass') !== 'false';
+  });
+
+  const [glassBlur, setGlassBlurState] = useState<number>(() => {
+    const n = Number(localStorage.getItem('craftsphere_glass_blur'));
+    return Number.isFinite(n) && n >= 0 && n <= 28 ? n : 14;
+  });
+
+  const [ambientEnabled, setAmbientEnabledState] = useState<boolean>(() => {
+    return localStorage.getItem('craftsphere_ambient') !== 'false';
+  });
+
+  const [animationDensity, setAnimationDensityState] = useState<AnimationDensity>(() => {
+    const saved = localStorage.getItem('craftsphere_anim') as AnimationDensity;
+    return saved === 'minimal' || saved === 'off' ? saved : 'full';
+  });
+
+  const [soundEnabled, setSoundEnabledState] = useState<boolean>(() => {
+    return localStorage.getItem('craftsphere_sound') !== 'false';
+  });
+
   const setTheme = (newTheme: ThemeId) => {
     setThemeState(newTheme);
     localStorage.setItem('craftsphere_theme', newTheme);
@@ -201,6 +256,46 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {}
   };
 
+  const setPreset = (p: PresetId) => {
+    setPresetState(p);
+    localStorage.setItem('craftsphere_preset', p);
+    document.documentElement.setAttribute('data-preset', p);
+  };
+
+  const setGlassEnabled = (v: boolean) => {
+    setGlassEnabledState(v);
+    localStorage.setItem('craftsphere_glass', String(v));
+  };
+
+  const setGlassBlur = (v: number) => {
+    setGlassBlurState(v);
+    localStorage.setItem('craftsphere_glass_blur', String(v));
+  };
+
+  const setAmbientEnabled = (v: boolean) => {
+    setAmbientEnabledState(v);
+    localStorage.setItem('craftsphere_ambient', String(v));
+  };
+
+  const setAnimationDensity = (v: AnimationDensity) => {
+    setAnimationDensityState(v);
+    localStorage.setItem('craftsphere_anim', v);
+  };
+
+  const setSoundEnabled = (v: boolean) => {
+    setSoundEnabledState(v);
+    localStorage.setItem('craftsphere_sound', String(v));
+  };
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute('data-preset', preset);
+    root.setAttribute('data-glass', glassEnabled ? 'on' : 'off');
+    root.setAttribute('data-ambient', ambientEnabled ? 'on' : 'off');
+    root.setAttribute('data-anim', animationDensity);
+    root.style.setProperty('--lg-blur', `${glassBlur}px`);
+  }, [preset, glassEnabled, glassBlur, ambientEnabled, animationDensity]);
+
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
@@ -220,18 +315,20 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     root.style.setProperty('--accent-hover', activeHover);
     root.style.setProperty('--accent-soft', activeSoft);
 
-    if (accentPreset === 'custom' && customColors.background) {
+    const allowCustomSurface = preset === 'swa' || preset === 'legacy';
+
+    if (allowCustomSurface && accentPreset === 'custom' && customColors.background) {
       root.style.setProperty('--bg-app', customColors.background);
     } else {
       root.style.removeProperty('--bg-app');
     }
 
-    if (accentPreset === 'custom' && customColors.surface) {
+    if (allowCustomSurface && accentPreset === 'custom' && customColors.surface) {
       root.style.setProperty('--bg-card', customColors.surface);
     } else {
       root.style.removeProperty('--bg-card');
     }
-  }, [accentPreset, customColors, theme]);
+  }, [accentPreset, customColors, theme, preset]);
 
   return (
     <ThemeContext.Provider
@@ -247,6 +344,19 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         accentPresets: ACCENT_PRESETS,
         customColors,
         setCustomColors,
+        preset,
+        setPreset,
+        presets: PRESETS,
+        glassEnabled,
+        setGlassEnabled,
+        glassBlur,
+        setGlassBlur,
+        ambientEnabled,
+        setAmbientEnabled,
+        animationDensity,
+        setAnimationDensity,
+        soundEnabled,
+        setSoundEnabled,
       }}
     >
       {children}

@@ -1,9 +1,12 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-preset="base" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CraftSphere 1.4.0 — Установщик (v2)</title>
+  <title>CraftSphere 1.4.0 — Установщик</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Neucha&family=Onest:wght@400;500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
   <style>
     :root {
       --bg-stage: #090908;
@@ -155,7 +158,8 @@
       position: relative;
     }
     .screen { padding: 20px 26px 18px; gap: 12px; }
-    .overview-hero { padding: 15px 18px; }
+    .overview-hero { padding: 12px 16px; }
+    .studio-preview-card { padding: 10px 12px; gap: 8px; }
     .bento-card { padding: 13px 15px; gap: 8px; }
     .bento-text { font-size: 11.5px; line-height: 1.38; }
     .stepper-row { cursor: default !important; }
@@ -233,8 +237,8 @@
     }
 
     .win-btn {
-      width: 28px;
-      height: 26px;
+      width: 34px;
+      height: 30px;
       border-radius: 6px;
       border: 1px solid transparent;
       background: transparent;
@@ -543,6 +547,7 @@
       gap: 7px;
       font-family: "JetBrains Mono", monospace;
       font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
     }
 
     .spec-line {
@@ -598,6 +603,7 @@
       display: flex;
       flex-direction: column;
       gap: 14px;
+      overflow-y: auto;
       opacity: 0;
       transform: translateY(12px);
       pointer-events: none;
@@ -768,6 +774,7 @@
       gap: 10px;
       font-family: "JetBrains Mono", monospace;
       font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
     }
 
     .tel-k { color: var(--text-muted); }
@@ -1066,6 +1073,7 @@
       justify-content: space-between;
       font-family: "JetBrains Mono", monospace;
       font-size: 11px;
+      font-variant-numeric: tabular-nums;
       color: var(--text-muted);
     }
 
@@ -1274,6 +1282,7 @@
     .install-stage-counter {
       font-family: "JetBrains Mono", monospace;
       font-size: 11px;
+      font-variant-numeric: tabular-nums;
       color: var(--text-muted);
       margin-top: 2px;
     }
@@ -1349,6 +1358,7 @@
 
     .install-speed {
       color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
       flex-shrink: 0;
     }
 
@@ -1376,6 +1386,10 @@
       color: var(--text-muted);
       background: rgba(22, 21, 19, 0.65);
       flex-shrink: 0;
+    }
+
+    #pipeline-summary {
+      font-variant-numeric: tabular-nums;
     }
 
     .pipeline-viewport {
@@ -1732,6 +1746,8 @@
       display: inline-flex;
       align-items: center;
       gap: 7px;
+      white-space: nowrap;
+      flex-shrink: 0;
       transition:
         background 0.18s var(--ease-smooth),
         border-color 0.18s,
@@ -1801,11 +1817,1335 @@
       .bento-card.wide { flex-direction: column; align-items: flex-start; }
       .core-chips { justify-content: flex-start; max-width: none; }
     }
+
+    /* ============================================================
+       KNICE NEUMORPHIC UI — БАЗОВЫЕ ТОКЕНЫ И ТАКТИЛЬНАЯ ФИЗИКА
+       ============================================================ */
+    :root,
+    [data-preset="base"][data-theme="dark"] {
+      color-scheme: dark;
+      --bg-base: #121316;
+      --bg-raised: #181a1f;
+      --bg-recessed: #0d0e11;
+      --fg-primary: #f4f4f6;
+      --fg-secondary: #c2c5ce;
+      --fg-muted: #8a8f9e;
+      --hairline: rgba(255, 255, 255, 0.075);
+      --rim-top: rgba(255, 255, 255, 0.085);
+      --shadow-dark: rgba(0, 0, 0, 0.6);
+      --shadow-light: rgba(255, 255, 255, 0.045);
+      --spotlight: rgba(255, 255, 255, 0.065);
+      --accent: #10b981;
+      --accent-warm: #f59e0b;
+      --accent-info: #3b82f6;
+      --accent-danger: #ef4444;
+
+      --win-bg: var(--bg-base);
+      --sidebar-bg: var(--bg-recessed);
+      --surface-1: var(--bg-raised);
+      --surface-2: #1d2026;
+      --surface-3: #242830;
+      --border-subtle: var(--hairline);
+      --border-medium: rgba(255, 255, 255, 0.12);
+      --border-strong: rgba(255, 255, 255, 0.2);
+      --text-primary: var(--fg-primary);
+      --text-secondary: var(--fg-secondary);
+      --text-muted: var(--fg-muted);
+      --ember: #10b981;
+      --ember-hover: #22c58e;
+      --ember-dim: rgba(16, 185, 129, 0.14);
+      --ember-border: rgba(16, 185, 129, 0.42);
+      --ember-glow: rgba(16, 185, 129, 0.24);
+      --moss: #10b981;
+      --moss-dim: rgba(16, 185, 129, 0.14);
+      --moss-border: rgba(16, 185, 129, 0.42);
+
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+      --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    [data-preset="base"][data-theme="light"] {
+      color-scheme: light;
+      --bg-base: #e9ecf0;
+      --bg-raised: #f2f4f7;
+      --bg-recessed: #dde1e7;
+      --fg-primary: #111318;
+      --fg-secondary: #2e3340;
+      --fg-muted: #555c6e;
+      --hairline: rgba(15, 23, 42, 0.085);
+      --rim-top: rgba(255, 255, 255, 0.92);
+      --shadow-dark: rgba(15, 23, 42, 0.13);
+      --shadow-light: rgba(255, 255, 255, 0.88);
+      --spotlight: rgba(255, 255, 255, 0.6);
+      --accent: #059669;
+      --accent-warm: #d97706;
+
+      --win-bg: var(--bg-base);
+      --sidebar-bg: var(--bg-recessed);
+      --surface-1: var(--bg-raised);
+      --surface-2: #e4e8ee;
+      --surface-3: #d8dde6;
+      --border-subtle: var(--hairline);
+      --border-medium: rgba(15, 23, 42, 0.14);
+      --border-strong: rgba(15, 23, 42, 0.24);
+      --text-primary: var(--fg-primary);
+      --text-secondary: var(--fg-secondary);
+      --text-muted: var(--fg-muted);
+      --ember: #059669;
+      --ember-hover: #047857;
+      --ember-dim: rgba(5, 150, 105, 0.12);
+      --ember-border: rgba(5, 150, 105, 0.38);
+      --ember-glow: rgba(5, 150, 105, 0.2);
+      --moss: #059669;
+    }
+
+    html, body {
+      font-family: 'Onest', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+
+    .window-grain {
+      opacity: 0.025;
+    }
+
+    /* Тёплое сдержанное фоновое свечение */
+    .workspace::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(480px circle at 24% 16%, var(--ember-dim), transparent 68%);
+      opacity: 0.55;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .topbar {
+      background: var(--bg-recessed);
+      border-bottom: 1px solid var(--hairline);
+      box-shadow: inset 0 -1px 0 var(--rim-top);
+      gap: 10px;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Переключатель пресетов в TopBar (Recessed Well + Sliding/Active Pill) */
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .preset-switcher {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--bg-base);
+      border: 1px solid var(--hairline);
+      box-shadow:
+        inset 3px 3px 6px var(--shadow-dark),
+        inset -2px -2px 5px var(--shadow-light);
+    }
+
+    .preset-tab {
+      position: relative;
+      z-index: 1;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--fg-muted);
+      font-family: 'Onest', 'Segoe UI', sans-serif;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: color 0.2s var(--ease-smooth), background 0.22s var(--ease-out-expo), transform 90ms var(--ease-out-expo), box-shadow 0.22s;
+    }
+
+    .preset-tab:hover {
+      color: var(--fg-primary);
+    }
+
+    .preset-tab:active {
+      transform: translateY(1px) scale(0.97);
+    }
+
+    .preset-tab.active {
+      background: var(--bg-raised);
+      color: var(--fg-primary);
+      border-color: var(--hairline);
+      box-shadow:
+        2px 2px 6px var(--shadow-dark),
+        -1px -1px 4px var(--shadow-light),
+        inset 0 1px 0 var(--rim-top);
+    }
+
+    .icon-toggle-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid var(--hairline);
+      background: var(--bg-raised);
+      color: var(--fg-secondary);
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      box-shadow:
+        3px 3px 8px var(--shadow-dark),
+        -2px -2px 6px var(--shadow-light),
+        inset 0 1px 0 var(--rim-top);
+      transition: transform 90ms var(--ease-out-expo), color 0.2s, background 0.2s, border-color 0.2s;
+    }
+
+    .icon-toggle-btn:hover {
+      color: var(--fg-primary);
+      transform: translateY(-1px);
+    }
+
+    .icon-toggle-btn:active {
+      transform: translateY(1px) scale(0.95);
+      background: var(--bg-recessed);
+      box-shadow: inset 2px 2px 5px var(--shadow-dark), inset -2px -2px 4px var(--shadow-light);
+    }
+
+    .icon-toggle-btn.muted {
+      color: var(--fg-muted);
+      opacity: 0.72;
+    }
+
+    .icon-toggle-btn.sound-on {
+      color: var(--accent);
+      border-color: var(--ember-border);
+    }
+
+    /* 4-Level Elevation Ladder для карточек и панелей */
+    .overview-hero,
+    .bento-card,
+    .panel,
+    .pipeline-shell,
+    .summary-strip {
+      position: relative;
+      background: var(--bg-raised);
+      border: 1px solid var(--hairline);
+      border-radius: 16px;
+      box-shadow:
+        8px 8px 20px var(--shadow-dark),
+        -5px -5px 14px var(--shadow-light),
+        inset 0 1px 0 var(--rim-top);
+      transition: transform 0.26s var(--ease-smooth), border-color 0.22s;
+    }
+
+    .bento-card::before,
+    .overview-hero::before,
+    .panel::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), var(--spotlight), transparent 65%);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.28s var(--ease-smooth);
+      z-index: 1;
+    }
+
+    .bento-card:hover::before,
+    .overview-hero:hover::before,
+    .panel:hover::before {
+      opacity: 1;
+    }
+
+    .bento-card:hover {
+      transform: translateY(-2px);
+    }
+
+    /* Neucha рукописная заметка + SVG стрелка */
+    .neucha-note-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 2px;
+      color: var(--accent-warm);
+    }
+
+    .neucha-note {
+      font-family: 'Neucha', cursive;
+      font-style: italic;
+      font-size: 13.5px;
+      line-height: 1;
+      display: inline-block;
+      transform: skewX(-6deg) rotate(-1.5deg);
+      color: var(--accent-warm);
+    }
+
+    .neucha-arrow {
+      width: 24px;
+      height: 12px;
+      stroke: var(--accent-warm);
+      stroke-dasharray: 42;
+      stroke-dashoffset: 42;
+      animation: drawArrow 0.8s var(--ease-out-expo) 0.35s forwards;
+    }
+
+    @keyframes drawArrow {
+      to { stroke-dashoffset: 0; }
+    }
+
+    /* Recessed Well для инпутов, треков и капсул */
+    .path-input,
+    .progress-track,
+    .preset-pills,
+    .hero-telemetry,
+    .voxel-box,
+    .option-item {
+      background: var(--bg-recessed);
+      border: 1px solid var(--hairline);
+      box-shadow:
+        inset 4px 4px 10px var(--shadow-dark),
+        inset -3px -3px 8px var(--shadow-light);
+    }
+
+    .option-item {
+      border-radius: 12px;
+      transition: transform 90ms var(--ease-out-expo), border-color 0.2s, background 0.2s;
+    }
+
+    .option-item:hover {
+      background: var(--bg-raised);
+      border-color: var(--border-medium);
+    }
+
+    .option-item:active {
+      transform: translateY(1px) scale(0.99);
+    }
+
+    /* Тактильный свитч с Recessed LED-точкой */
+    .switch-track {
+      background: var(--bg-recessed);
+      border: 1px solid var(--hairline);
+      box-shadow:
+        inset 3px 3px 6px var(--shadow-dark),
+        inset -2px -2px 5px var(--shadow-light);
+    }
+
+    .switch-thumb {
+      display: grid;
+      place-items: center;
+      background: var(--bg-raised);
+      box-shadow:
+        2px 2px 5px var(--shadow-dark),
+        -1px -1px 3px var(--shadow-light),
+        inset 0 1px 0 var(--rim-top);
+      transition: transform 0.32s var(--ease-spring), background 0.22s;
+    }
+
+    .switch-led {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--fg-muted);
+      opacity: 0.45;
+      transition: background 0.22s, box-shadow 0.22s, opacity 0.22s;
+    }
+
+    .switch input:checked + .switch-track {
+      background: var(--bg-recessed);
+      border-color: var(--ember-border);
+    }
+
+    .switch input:checked + .switch-track .switch-thumb {
+      transform: translateX(18px);
+      background: var(--bg-raised);
+    }
+
+    .switch input:checked + .switch-track .switch-led {
+      background: var(--accent);
+      opacity: 1;
+      box-shadow: 0 0 6px var(--accent);
+    }
+
+    /* Hardware Keycap Buttons */
+    .btn {
+      position: relative;
+      border-radius: 10px;
+      font-family: 'Onest', 'Segoe UI', sans-serif;
+      transition:
+        transform 90ms var(--ease-out-expo),
+        background 0.2s var(--ease-smooth),
+        box-shadow 0.2s var(--ease-smooth),
+        border-color 0.2s;
+    }
+
+    .btn-ghost {
+      background: var(--bg-raised);
+      border: 1px solid var(--hairline);
+      color: var(--fg-secondary);
+      box-shadow:
+        4px 4px 10px var(--shadow-dark),
+        -3px -3px 8px var(--shadow-light),
+        inset 0 1px 0 var(--rim-top);
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      color: var(--fg-primary);
+      transform: translateY(-1px);
+    }
+
+    .btn-ghost:active:not(:disabled) {
+      transform: translateY(1px) scale(0.975);
+      background: var(--bg-recessed);
+      box-shadow: inset 3px 3px 7px var(--shadow-dark), inset -2px -2px 5px var(--shadow-light);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #06140e;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      box-shadow:
+        0 6px 18px var(--ember-glow),
+        inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--ember-hover);
+      transform: translateY(-2px);
+    }
+
+    .btn-primary:active:not(:disabled) {
+      transform: translateY(1px) scale(0.975);
+    }
+
+    .footer {
+      background: var(--bg-recessed);
+      border-top: 1px solid var(--hairline);
+    }
+
+    .sidebar {
+      background: var(--bg-recessed);
+      border-right: 1px solid var(--hairline);
+    }
+
+    [data-theme="light"] .sidebar::before {
+      background: radial-gradient(circle at 20% 0%, rgba(5, 150, 105, 0.08), transparent 55%);
+    }
+
+    [data-theme="light"] .disk-used {
+      background: #c7ced8;
+    }
+
+    [data-theme="light"] .pipe-item {
+      background: var(--bg-raised);
+      border-color: var(--hairline);
+    }
+
+    [data-theme="light"] .core-chip,
+    [data-theme="light"] .mini-pill {
+      background: var(--bg-recessed);
+      color: var(--fg-secondary);
+    }
+
+    [data-theme="light"] .launch-overlay {
+      background: rgba(233, 236, 240, 0.92);
+    }
+
+    [data-theme="light"] .brand-logo-box {
+      background: linear-gradient(180deg, var(--bg-raised) 0%, var(--bg-recessed) 100%);
+      border-color: var(--border-medium);
+      box-shadow:
+        0 1px 0 inset var(--rim-top),
+        3px 3px 8px var(--shadow-dark),
+        -2px -2px 6px var(--shadow-light);
+    }
+
+    [data-theme="light"] .hero-logo-plinth {
+      background: linear-gradient(160deg, var(--bg-raised) 0%, var(--bg-recessed) 100%);
+      border-color: var(--ember-border);
+      box-shadow:
+        0 1px 0 inset var(--rim-top),
+        4px 4px 12px var(--shadow-dark),
+        -3px -3px 8px var(--shadow-light);
+    }
+
+    [data-theme="light"] .disk-bar {
+      background: var(--bg-recessed);
+      border-color: var(--border-medium);
+    }
+
+    [data-theme="light"] .pipeline-header {
+      background: var(--bg-recessed);
+      color: var(--fg-secondary);
+    }
+
+    [data-theme="light"] .pipe-item.active {
+      background: linear-gradient(90deg, rgba(5, 150, 105, 0.12) 0%, var(--bg-raised) 70%);
+      border-color: var(--ember-border);
+      box-shadow:
+        3px 3px 10px var(--shadow-dark),
+        -2px -2px 6px var(--shadow-light);
+    }
+
+    [data-theme="light"] .pipe-item.active .pipe-status {
+      color: #065f46;
+    }
+
+    [data-theme="light"] .stepper-row.done .step-title {
+      color: #065f46;
+    }
+
+    [data-theme="light"] .stepper-row.done .step-desc {
+      color: #3f4a56;
+    }
+
+    [data-theme="light"] .spec-val.live {
+      color: #065f46;
+    }
+
+    [data-theme="light"] .ver-pill {
+      color: #065f46;
+      background: var(--ember-dim);
+      border-color: var(--ember-border);
+    }
+
+    [data-theme="light"] .preset-pill:hover,
+    [data-theme="light"] .preset-pill.active {
+      color: #065f46;
+      border-color: var(--ember-border);
+      background: var(--ember-dim);
+    }
+
+    [data-theme="light"] .step-connector {
+      background: rgba(15, 23, 42, 0.16);
+    }
+
+    [data-theme="light"] .hero-kicker,
+    [data-theme="light"] .tel-v.accent,
+    [data-theme="light"] .core-chip.highlight,
+    [data-theme="light"] .mini-pill.jdk-active {
+      color: #065f46;
+    }
+
+    /* Фокус WCAG 2.2 */
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    /* View Transitions API — круговая волна смены темы */
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+      animation: none;
+      mix-blend-mode: normal;
+    }
+
+    /* ============================================================
+       ПРЕСЕТ 2: MINECRAFT (Пиксель-арт, 3D скосы, XP-бар, звуки)
+       ============================================================ */
+    [data-preset="minecraft"] {
+      --bg-base: #1b1b1d;
+      --bg-raised: #2a2a2e;
+      --bg-recessed: #121214;
+      --fg-primary: #ffffff;
+      --fg-secondary: #d4d4d8;
+      --fg-muted: #9ca3af;
+      --hairline: #0c0c0d;
+      --rim-top: #4b4b52;
+      --shadow-dark: #09090b;
+      --shadow-light: #3f3f46;
+      --spotlight: rgba(85, 255, 85, 0.08);
+      --accent: #3c8527;
+      --accent-warm: #ffaa00;
+
+      --win-bg: #18181b;
+      --sidebar-bg: #141416;
+      --surface-1: #2a2a2e;
+      --surface-2: #323238;
+      --surface-3: #3c3c44;
+      --border-subtle: #0e0e10;
+      --border-medium: #000000;
+      --border-strong: #55ff55;
+      --text-primary: #ffffff;
+      --text-secondary: #d4d4d8;
+      --text-muted: #9ca3af;
+      --ember: #3c8527;
+      --ember-hover: #4aa331;
+      --ember-dim: rgba(85, 255, 85, 0.14);
+      --ember-border: #55ff55;
+      --ember-glow: rgba(85, 255, 85, 0.28);
+      --moss: #55ff55;
+    }
+
+    [data-preset="minecraft"] body,
+    [data-preset="minecraft"] .installer-window {
+      font-family: 'JetBrains Mono', 'Consolas', monospace;
+      image-rendering: pixelated;
+    }
+
+    [data-preset="minecraft"] .hero-title,
+    [data-preset="minecraft"] .screen-title,
+    [data-preset="minecraft"] .finish-title,
+    [data-preset="minecraft"] .brand-name,
+    [data-preset="minecraft"] .topbar-title {
+      font-family: 'Press Start 2P', 'JetBrains Mono', monospace;
+      letter-spacing: 0.02em;
+      text-shadow: 2px 2px 0 #000000;
+    }
+
+    [data-preset="minecraft"] .hero-title { font-size: 13.5px; line-height: 1.35; white-space: nowrap; }
+    [data-preset="minecraft"] .overview-hero { padding: 14px 16px; }
+    [data-preset="minecraft"] .hero-subtitle { font-size: 11.5px; margin-top: 3px; line-height: 1.35; }
+    [data-preset="minecraft"] .screen { gap: 10px; padding: 18px 24px 14px; }
+    [data-preset="minecraft"] .bento-grid { gap: 10px; }
+    [data-preset="minecraft"] .bento-card { padding: 11px 14px; gap: 8px; }
+    [data-preset="minecraft"] .bento-card.wide { padding: 12px 16px; }
+    [data-preset="minecraft"] .screen-title { font-size: 14px; line-height: 1.45; }
+    [data-preset="minecraft"] .finish-title { font-size: 14px; line-height: 1.45; }
+    [data-preset="minecraft"] .brand-name { font-size: 12px; }
+    [data-preset="minecraft"] .topbar-title { font-size: 10.5px; }
+
+    /* Пиксельные 0-2px углы и 3D-скосы блоков Minecraft */
+    [data-preset="minecraft"] .overview-hero,
+    [data-preset="minecraft"] .bento-card,
+    [data-preset="minecraft"] .panel,
+    [data-preset="minecraft"] .pipeline-shell,
+    [data-preset="minecraft"] .summary-strip,
+    [data-preset="minecraft"] .option-item,
+    [data-preset="minecraft"] .voxel-box,
+    [data-preset="minecraft"] .brand-logo-box,
+    [data-preset="minecraft"] .hero-logo-plinth,
+    [data-preset="minecraft"] .hero-telemetry,
+    [data-preset="minecraft"] .preset-switcher,
+    [data-preset="minecraft"] .preset-pills,
+    [data-preset="minecraft"] .path-input {
+      border-radius: 0 !important;
+      border: 2px solid #0a0a0c !important;
+      box-shadow:
+        inset 2px 2px 0 rgba(255, 255, 255, 0.14),
+        inset -2px -2px 0 rgba(0, 0, 0, 0.55),
+        3px 3px 0 rgba(0, 0, 0, 0.45) !important;
+    }
+
+    [data-preset="minecraft"] .btn,
+    [data-preset="minecraft"] .preset-tab,
+    [data-preset="minecraft"] .preset-pill,
+    [data-preset="minecraft"] .icon-toggle-btn,
+    [data-preset="minecraft"] .win-btn {
+      border-radius: 0 !important;
+      border: 2px solid #000000 !important;
+      text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.65);
+      box-shadow:
+        inset 2px 2px 0 rgba(255, 255, 255, 0.22),
+        inset -2px -2px 0 rgba(0, 0, 0, 0.45),
+        0 2px 0 #000000 !important;
+    }
+
+    [data-preset="minecraft"] .btn-primary,
+    [data-preset="minecraft"] .preset-tab.active,
+    [data-preset="minecraft"] .preset-pill.active {
+      background: #3c8527 !important;
+      color: #ffffff !important;
+      box-shadow:
+        inset 2px 2px 0 #6be047,
+        inset -2px -2px 0 #235415,
+        0 2px 0 #000000 !important;
+    }
+
+    [data-preset="minecraft"] .btn-primary:hover:not(:disabled) {
+      background: #499e30 !important;
+      transform: translateY(-1px);
+    }
+
+    [data-preset="minecraft"] .btn:active:not(:disabled),
+    [data-preset="minecraft"] .preset-tab:active {
+      transform: translateY(2px) !important;
+      box-shadow:
+        inset 2px 2px 0 rgba(0, 0, 0, 0.45),
+        inset -2px -2px 0 rgba(255, 255, 255, 0.1) !important;
+    }
+
+    [data-preset="minecraft"] .step-node,
+    [data-preset="minecraft"] .switch-track,
+    [data-preset="minecraft"] .switch-thumb,
+    [data-preset="minecraft"] .core-chip,
+    [data-preset="minecraft"] .mini-pill,
+    [data-preset="minecraft"] .ver-pill,
+    [data-preset="minecraft"] .arch-tag {
+      border-radius: 0 !important;
+    }
+
+    [data-preset="minecraft"] .switch input:checked + .switch-track {
+      background: #235415;
+      border-color: #55ff55;
+    }
+
+    [data-preset="minecraft"] .switch input:checked + .switch-track .switch-led {
+      background: #55ff55;
+      box-shadow: 0 0 8px #55ff55;
+    }
+
+    /* Minecraft XP Bar для прогресса установки */
+    [data-preset="minecraft"] .progress-track {
+      height: 14px;
+      border-radius: 0;
+      border: 2px solid #000;
+      background: #101012;
+      position: relative;
+      overflow: hidden;
+    }
+
+    [data-preset="minecraft"] .progress-track::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        90deg,
+        transparent 0,
+        transparent 18px,
+        rgba(0, 0, 0, 0.55) 18px,
+        rgba(0, 0, 0, 0.55) 20px
+      );
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    [data-preset="minecraft"] .progress-fill {
+      background: linear-gradient(180deg, #8cff32 0%, #44c41c 55%, #2d8a10 100%) !important;
+      box-shadow: inset 0 2px 0 #c5ff8a;
+      border-radius: 0;
+    }
+
+    [data-preset="minecraft"] .bento-icon {
+      border-radius: 0;
+      border: 2px solid #000;
+      background: #3c8527;
+      color: #ffffff;
+    }
+
+    [data-preset="minecraft"] .neucha-note {
+      font-family: 'Press Start 2P', monospace;
+      font-size: 9px;
+      font-style: normal;
+      transform: none;
+      color: #ffaa00;
+      text-shadow: 1px 1px 0 #000;
+    }
+
+    /* ============================================================
+       ПРЕСЕТ 3: НОВЫЙ ГОД (Зима, гирлянда, снег на кнопках, падение)
+       ============================================================ */
+    [data-preset="newyear"] {
+      --bg-base: #0a1220;
+      --bg-raised: #111d33;
+      --bg-recessed: #070d18;
+      --fg-primary: #f0f7ff;
+      --fg-secondary: #bfd4ee;
+      --fg-muted: #7c98be;
+      --hairline: rgba(186, 230, 253, 0.14);
+      --rim-top: rgba(224, 242, 254, 0.25);
+      --shadow-dark: rgba(2, 6, 16, 0.72);
+      --shadow-light: rgba(147, 197, 253, 0.08);
+      --spotlight: rgba(186, 230, 253, 0.12);
+      --accent: #38bdf8;
+      --accent-warm: #fbbf24;
+
+      --win-bg: #0a1220;
+      --sidebar-bg: #070d18;
+      --surface-1: #111d33;
+      --surface-2: #162540;
+      --surface-3: #1c2f52;
+      --border-subtle: rgba(186, 230, 253, 0.12);
+      --border-medium: rgba(186, 230, 253, 0.22);
+      --border-strong: rgba(186, 230, 253, 0.36);
+      --text-primary: #f0f7ff;
+      --text-secondary: #bfd4ee;
+      --text-muted: #7c98be;
+      --ember: #ef4444;
+      --ember-hover: #f87171;
+      --ember-dim: rgba(56, 189, 248, 0.16);
+      --ember-border: rgba(56, 189, 248, 0.45);
+      --ember-glow: rgba(239, 68, 68, 0.32);
+      --moss: #38bdf8;
+    }
+
+    [data-preset="newyear"] .workspace::before {
+      background:
+        radial-gradient(520px circle at 20% 10%, rgba(56, 189, 248, 0.14), transparent 65%),
+        radial-gradient(400px circle at 85% 85%, rgba(239, 68, 68, 0.09), transparent 60%);
+    }
+
+    [data-preset="newyear"] .btn-primary {
+      background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%);
+      color: #fff8f8;
+      border-color: rgba(255, 220, 220, 0.3);
+    }
+
+    [data-preset="newyear"] .btn-primary.success {
+      background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+    }
+
+    /* Новогодняя гирлянда под TopBar */
+    .garland-strip {
+      display: none;
+      position: absolute;
+      top: 43px;
+      left: 0;
+      right: 0;
+      height: 10px;
+      z-index: 12;
+      pointer-events: none;
+      justify-content: space-around;
+      padding: 0 24px;
+    }
+
+    [data-preset="newyear"] .garland-strip {
+      display: flex;
+    }
+
+    .garland-bulb {
+      width: 6px;
+      height: 8px;
+      border-radius: 50% 50% 60% 60%;
+      background: var(--bulb-color, #fbbf24);
+      box-shadow: 0 0 8px var(--bulb-color, #fbbf24);
+      animation: garlandTwinkle 1.8s ease-in-out infinite alternate;
+      animation-delay: var(--bulb-delay, 0s);
+    }
+
+    @keyframes garlandTwinkle {
+      0% { opacity: 0.45; transform: scale(0.9); }
+      100% { opacity: 1; transform: scale(1.1); }
+    }
+
+    /* Снежные шапки заменены физическими частицами на #fx-canvas */
+    .snow-cap { display: none !important; }
+
+    [data-preset="newyear"] .has-snow.snow-shake {
+      animation: snowButtonShake 0.24s var(--ease-out-expo);
+    }
+
+    @keyframes snowButtonShake {
+      0% { transform: translateY(0); }
+      30% { transform: translateY(2px) rotate(-0.8deg); }
+      65% { transform: translateY(-1px) rotate(0.6deg); }
+      100% { transform: translateY(0); }
+    }
+
+    /* Полноэкранный Canvas для снега / XP-частиц */
+    #fx-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 35;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+
+    /* ============================================================
+       ИНТЕРАКТИВНЫЙ ПРЕВЬЮ-ВИДЖЕТ CRAFTSPHERE STUDIO (01 / 02 / 03)
+       ============================================================ */
+    .studio-preview-card {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px 14px;
+      background: var(--bg-raised);
+      border: 1px solid var(--hairline);
+      border-radius: 16px;
+      box-shadow:
+        8px 8px 20px var(--shadow-dark),
+        -5px -5px 14px var(--shadow-light),
+        inset 0 1px 0 var(--rim-top);
+      overflow: hidden;
+    }
+
+    .studio-preview-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .studio-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .studio-tab {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--fg-muted);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      font-weight: 500;
+      padding: 4px 7px;
+      white-space: nowrap;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: color 0.2s, background 0.2s, border-color 0.2s, transform 90ms var(--ease-out-expo);
+    }
+
+    .studio-tab:hover {
+      color: var(--fg-primary);
+      background: var(--bg-recessed);
+    }
+
+    .studio-tab.active {
+      color: var(--fg-primary);
+      background: var(--bg-recessed);
+      border-color: var(--ember-border);
+      box-shadow: inset 2px 2px 5px var(--shadow-dark);
+    }
+
+    .studio-tab-num {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .studio-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .studio-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      letter-spacing: 0.06em;
+      color: var(--fg-muted);
+      text-transform: uppercase;
+      margin-right: 2px;
+    }
+
+    .studio-ctrl-btn {
+      border: 1px solid var(--hairline);
+      background: var(--bg-recessed);
+      color: var(--fg-secondary);
+      font-family: 'Onest', sans-serif;
+      font-size: 10.5px;
+      font-weight: 500;
+      padding: 3px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: color 0.18s, border-color 0.18s, transform 90ms;
+    }
+
+    .studio-ctrl-btn:hover {
+      color: var(--fg-primary);
+      border-color: var(--border-medium);
+    }
+
+    .studio-ctrl-btn:active {
+      transform: scale(0.96);
+    }
+
+    .studio-stage {
+      flex: 1;
+      min-height: 0;
+      perspective: 950px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .studio-mockup {
+      width: 100%;
+      height: 100%;
+      background: var(--bg-recessed);
+      border: 1px solid var(--border-medium);
+      border-radius: 12px;
+      box-shadow:
+        0 14px 32px rgba(0, 0, 0, 0.42),
+        inset 0 1px 0 var(--rim-top);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transform: rotateX(4deg) rotateY(-3deg) scale(0.985);
+      transition: transform 0.65s var(--ease-out-expo), border-color 0.3s;
+    }
+
+    .studio-preview-card[data-step="2"] .studio-mockup,
+    .studio-preview-card[data-step="3"] .studio-mockup {
+      transform: rotateX(0deg) rotateY(0deg) scale(1);
+    }
+
+    .mockup-bar {
+      height: 30px;
+      padding: 0 10px;
+      border-bottom: 1px solid var(--hairline);
+      background: var(--bg-base);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .mockup-brand {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--fg-primary);
+    }
+
+    .mockup-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+    }
+
+    .mockup-pills {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .mockup-pill {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      color: var(--fg-secondary);
+      background: var(--bg-raised);
+      border: 1px solid var(--hairline);
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+
+    .mockup-pill.live {
+      color: var(--accent);
+      border-color: var(--ember-border);
+    }
+
+    .mockup-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+    }
+
+    .mockup-main {
+      flex: 1;
+      min-width: 0;
+      padding: 7px 11px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .mockup-cmd-box {
+      background: var(--bg-raised);
+      border: 1px solid var(--hairline);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      color: var(--fg-primary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .mockup-status-line {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10.5px;
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .mockup-log {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      line-height: 1.5;
+      color: var(--fg-secondary);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .mockup-log-line {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      opacity: 0;
+      transform: translateY(4px);
+      animation: logReveal 0.45s var(--ease-out-expo) forwards;
+    }
+
+    .mockup-log-line:nth-child(2) { animation-delay: 0.14s; }
+    .mockup-log-line:nth-child(3) { animation-delay: 0.28s; }
+
+    @keyframes logReveal {
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .mockup-foot-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .mockup-chip {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--bg-base);
+      border: 1px solid var(--hairline);
+      color: var(--fg-muted);
+    }
+
+    .mockup-chip.lit {
+      color: var(--fg-primary);
+      border-color: var(--ember-border);
+      background: var(--ember-dim);
+    }
+
+    /* Выдвижная правая панель (как Inside the model в видео) */
+    .mockup-drawer {
+      width: 0;
+      opacity: 0;
+      border-left: 0 solid var(--hairline);
+      background: var(--bg-base);
+      padding: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      transition:
+        width 0.5s var(--ease-out-expo),
+        opacity 0.38s var(--ease-smooth),
+        padding 0.45s var(--ease-out-expo),
+        border-left-width 0.3s;
+    }
+
+    .studio-preview-card[data-step="2"] .mockup-drawer,
+    .studio-preview-card[data-step="3"] .mockup-drawer {
+      width: 176px;
+      opacity: 1;
+      padding: 9px 10px;
+      border-left-width: 1px;
+    }
+
+    .drawer-title {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--fg-primary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .drawer-sub {
+      font-size: 9.5px;
+      color: var(--fg-muted);
+      line-height: 1.35;
+    }
+
+    .drawer-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 2px;
+    }
+
+    .d-bar-row {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      color: var(--fg-secondary);
+    }
+
+    .d-bar-head {
+      display: flex;
+      justify-content: space-between;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .d-bar-track {
+      height: 5px;
+      border-radius: 99px;
+      background: var(--bg-raised);
+      overflow: hidden;
+    }
+
+    .d-bar-fill {
+      height: 100%;
+      border-radius: inherit;
+      background: var(--accent);
+      transform-origin: left center;
+      transition: transform 0.6s var(--ease-out-expo);
+    }
+
+    /* Матрица модулей (как каскад цветных блоков в шаге 03 видео) */
+    .drawer-matrix {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 4px;
+      margin-top: 2px;
+    }
+
+    .matrix-cell {
+      aspect-ratio: 1;
+      border-radius: 3px;
+      background: var(--bg-raised);
+      border: 1px solid var(--hairline);
+      opacity: 0.35;
+      transform: translateY(-6px) scale(0.85);
+      transition: transform 0.4s var(--ease-spring), opacity 0.35s, background 0.3s;
+    }
+
+    .matrix-cell.lit {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    .studio-caption-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 11.5px;
+      color: var(--fg-secondary);
+      flex-shrink: 0;
+    }
+
+    .studio-progress-dots {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .studio-pdot {
+      width: 14px;
+      height: 3px;
+      border-radius: 99px;
+      background: var(--hairline);
+      transition: background 0.25s, width 0.25s;
+    }
+
+    .studio-pdot.active {
+      width: 24px;
+      background: var(--accent);
+    }
+
+    [data-preset="minecraft"] .studio-preview-card,
+    [data-preset="minecraft"] .studio-mockup,
+    [data-preset="minecraft"] .studio-tab,
+    [data-preset="minecraft"] .studio-ctrl-btn,
+    [data-preset="minecraft"] .mockup-cmd-box,
+    [data-preset="minecraft"] .matrix-cell {
+      border-radius: 0 !important;
+    }
+    /* Скрытые скроллбары по swa-windows-ui */
+    * {
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+    *::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* ============================================================
+       ПРЕСЕТ 4: СТАРЫЙ ВИД (LEGACY — КАК РАНЬШЕ)
+       ============================================================ */
+    [data-preset="legacy"] {
+      --bg-base: #111110;
+      --bg-raised: #161513;
+      --bg-recessed: #0d0d0c;
+      --fg-primary: #f4efe8;
+      --fg-secondary: #a8a095;
+      --fg-muted: #6e675e;
+      --hairline: rgba(255, 247, 235, 0.075);
+      --rim-top: rgba(255, 247, 235, 0.05);
+      --shadow-dark: transparent;
+      --shadow-light: transparent;
+      --spotlight: transparent;
+      --accent: #e57231;
+      --accent-warm: #e57231;
+
+      --win-bg: #111110;
+      --sidebar-bg: #0d0d0c;
+      --surface-1: #161513;
+      --surface-2: #1c1b18;
+      --surface-3: #23211d;
+      --border-subtle: rgba(255, 247, 235, 0.075);
+      --border-medium: rgba(255, 247, 235, 0.13);
+      --border-strong: rgba(255, 247, 235, 0.22);
+      --text-primary: #f4efe8;
+      --text-secondary: #a8a095;
+      --text-muted: #6e675e;
+      --ember: #e57231;
+      --ember-hover: #ef8242;
+      --ember-dim: rgba(229, 114, 49, 0.14);
+      --ember-border: rgba(229, 114, 49, 0.42);
+      --ember-glow: rgba(229, 114, 49, 0.24);
+      --moss: #4caf75;
+    }
+
+    [data-preset="legacy"] body,
+    [data-preset="legacy"] .installer-window,
+    [data-preset="legacy"] .btn {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    [data-preset="legacy"] .neucha-note-wrap {
+      display: none;
+    }
+
+    [data-preset="legacy"] .overview-hero,
+    [data-preset="legacy"] .bento-card,
+    [data-preset="legacy"] .panel,
+    [data-preset="legacy"] .pipeline-shell,
+    [data-preset="legacy"] .summary-strip,
+    [data-preset="legacy"] .studio-preview-card,
+    [data-preset="legacy"] .btn-ghost {
+      box-shadow: none;
+    }
+
+    [data-preset="legacy"] .btn-primary {
+      color: #160c05;
+    }
   </style>
 </head>
 <body>
   <!-- Главное окно установщика -->
   <div class="installer-window" id="installer-window">
+    <canvas id="fx-canvas" aria-hidden="true"></canvas>
     <!-- Тонкий шум без base64 -->
     <svg class="window-grain" aria-hidden="true">
       <filter id="craft-grain">
@@ -1823,15 +3163,47 @@
         <span class="topbar-sep">/</span>
         <span class="topbar-sub">v1.4.0-stable • win-x64</span>
       </div>
-      <div class="win-controls">
-        <button class="win-btn" title="Свернуть" aria-label="Свернуть" onclick="sendIpc({cmd:'minimize'})">
-          <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M2 6h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-        </button>
-        <button class="win-btn close" title="Закрыть" aria-label="Закрыть" onclick="sendIpc({cmd:'close'})">
-          <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-        </button>
+      <div class="topbar-right">
+        <div class="topbar-controls" role="group" aria-label="Стиль и звук">
+          <div class="preset-switcher" role="tablist" aria-label="Пресет оформления">
+            <button type="button" class="preset-tab active" data-preset-btn="base" role="tab" aria-selected="true" onclick="setPreset('base')">SWA</button>
+            <button type="button" class="preset-tab" data-preset-btn="minecraft" role="tab" aria-selected="false" onclick="setPreset('minecraft')">Minecraft</button>
+            <button type="button" class="preset-tab" data-preset-btn="newyear" role="tab" aria-selected="false" onclick="setPreset('newyear')">Новый год</button>
+            <button type="button" class="preset-tab" data-preset-btn="legacy" role="tab" aria-selected="false" onclick="setPreset('legacy')">Старый</button>
+          </div>
+          <button type="button" class="icon-toggle-btn" id="btn-theme-toggle" title="Сменить тему (Тёмная / Светлая)" aria-label="Сменить тему" onclick="toggleTheme(event)">
+            <svg id="theme-icon-sun" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <svg id="theme-icon-moon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </button>
+          <button type="button" class="icon-toggle-btn sound-on" id="btn-sound-toggle" title="Звуки интерфейса: Вкл" aria-label="Переключить звук" aria-pressed="true" onclick="toggleSound()">
+            <svg id="sound-icon-on" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <svg id="sound-icon-off" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+          </button>
+        </div>
+        <div class="win-controls">
+          <button class="win-btn" title="Свернуть" aria-label="Свернуть" onclick="sendIpc({cmd:'minimize'})">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M2 6h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          </button>
+          <button class="win-btn close" title="Закрыть" aria-label="Закрыть" onclick="sendIpc({cmd:'close'})">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          </button>
+        </div>
       </div>
     </header>
+    <div class="garland-strip" aria-hidden="true">
+      <span class="garland-bulb" style="--bulb-color:#ef4444;--bulb-delay:0s"></span>
+      <span class="garland-bulb" style="--bulb-color:#fbbf24;--bulb-delay:0.3s"></span>
+      <span class="garland-bulb" style="--bulb-color:#38bdf8;--bulb-delay:0.6s"></span>
+      <span class="garland-bulb" style="--bulb-color:#22c55e;--bulb-delay:0.9s"></span>
+      <span class="garland-bulb" style="--bulb-color:#ef4444;--bulb-delay:0.4s"></span>
+      <span class="garland-bulb" style="--bulb-color:#fbbf24;--bulb-delay:0.8s"></span>
+      <span class="garland-bulb" style="--bulb-color:#38bdf8;--bulb-delay:0.2s"></span>
+      <span class="garland-bulb" style="--bulb-color:#22c55e;--bulb-delay:0.7s"></span>
+      <span class="garland-bulb" style="--bulb-color:#ef4444;--bulb-delay:0.5s"></span>
+      <span class="garland-bulb" style="--bulb-color:#fbbf24;--bulb-delay:0.1s"></span>
+      <span class="garland-bulb" style="--bulb-color:#38bdf8;--bulb-delay:0.9s"></span>
+      <span class="garland-bulb" style="--bulb-color:#22c55e;--bulb-delay:0.35s"></span>
+    </div>
 
     <div class="shell">
       <!-- ЛЕВЫЙ САЙДБАР -->
@@ -1947,6 +3319,12 @@
                   <div class="hero-kicker">
                     <span class="kicker-dot"></span>
                     STABLE RELEASE • 1.4.0
+                    <span class="neucha-note-wrap">
+                      <svg class="neucha-arrow" viewBox="0 0 28 14" fill="none" aria-hidden="true">
+                        <path d="M2 9 C9 3, 17 3, 25 8 M21 4 L25 8 L20 10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                      </svg>
+                      <span class="neucha-note">всё в одном окне</span>
+                    </span>
                   </div>
                   <h1 class="hero-title">CraftSphere Studio</h1>
                   <p class="hero-subtitle">
@@ -1971,84 +3349,94 @@
               </div>
             </div>
 
-            <div class="bento-grid">
-              <!-- Широкая верхняя Bento-карточка -->
-              <article class="bento-card wide stagger" style="--i:1">
-                <div class="bento-wide-left">
-                  <div class="bento-head">
-                    <div class="bento-icon">
-                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 2L2 7l10 5 10-5-10-5z"/>
-                        <path d="M2 17l10 5 10-5"/>
-                        <path d="M2 12l10 5 10-5"/>
-                      </svg>
-                    </div>
-                    <h2 class="bento-title">7 серверных ядер и моды в 1 клик</h2>
-                  </div>
-                  <p class="bento-text">
-                    Создание мира, автоматическая загрузка актуальных билдов и установка плагинов/модов без ручного поиска совместимых версий.
-                  </p>
+            <div class="studio-preview-card has-snow stagger" id="studio-preview" data-step="1" style="--i:1">
+              <span class="snow-cap" aria-hidden="true"></span>
+              <div class="studio-preview-top">
+                <div class="studio-tabs" role="tablist" aria-label="Демонстрация CraftSphere">
+                  <button type="button" class="studio-tab active" data-studio-tab="1" onclick="setStudioStep(1)"><span class="studio-tab-num">01</span> Ядра и консоль</button>
+                  <button type="button" class="studio-tab" data-studio-tab="2" onclick="setStudioStep(2)"><span class="studio-tab-num">02</span> Туннель Playit</button>
+                  <button type="button" class="studio-tab" data-studio-tab="3" onclick="setStudioStep(3)"><span class="studio-tab-num">03</span> Модули студии</button>
                 </div>
-                <div class="core-chips">
-                  <span class="core-chip highlight">Paper</span>
-                  <span class="core-chip highlight">Purpur</span>
-                  <span class="core-chip">Fabric</span>
-                  <span class="core-chip">NeoForge</span>
-                  <span class="core-chip">Forge</span>
-                  <span class="core-chip">Spigot</span>
-                  <span class="core-chip">Vanilla</span>
+                <div class="studio-controls">
+                  <span class="studio-badge">PREVIEW</span>
+                  <button type="button" class="studio-ctrl-btn" onclick="replayStudioPreview()" title="Повторить">↻ Повтор</button>
+                  <button type="button" class="studio-ctrl-btn" id="studio-pause-btn" onclick="toggleStudioPause()">❚❚ Пауза</button>
                 </div>
-              </article>
+              </div>
 
-              <!-- Нижняя левая карточка -->
-              <article class="bento-card stagger" style="--i:2">
-                <div style="display:flex; flex-direction:column; gap:8px;">
-                  <div class="bento-head">
-                    <div class="bento-icon moss">
-                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                        <circle cx="6" cy="18" r="3"/>
-                        <circle cx="18" cy="6" r="3"/>
-                        <path d="M8.6 16.5L15.4 7.5"/>
-                        <circle cx="18" cy="18" r="2.5"/>
-                        <path d="M9 18h6.5"/>
-                      </svg>
+              <div class="studio-stage">
+                <div class="studio-mockup">
+                  <div class="mockup-bar">
+                    <div class="mockup-brand">
+                      <span class="mockup-dot"></span>
+                      <span>CraftSphere Studio</span>
                     </div>
-                    <h2 class="bento-title">Туннели без роутера</h2>
+                    <div class="mockup-pills">
+                      <span class="mockup-pill" id="mockup-core-pill">Paper 1.21.4</span>
+                      <span class="mockup-pill live" id="mockup-status-pill">20.0 TPS</span>
+                    </div>
                   </div>
-                  <p class="bento-text">
-                    Открывайте доступ друзьям за секунды: встроенный агент Playit.gg, поддержка ZeroTier, UPnP и локальной сети.
-                  </p>
-                </div>
-                <div class="mini-pills">
-                  <span class="mini-pill"><span class="dot-moss"></span>Playit.gg</span>
-                  <span class="mini-pill">ZeroTier</span>
-                  <span class="mini-pill">UPnP / LAN</span>
-                </div>
-              </article>
+                  <div class="mockup-body">
+                    <div class="mockup-main">
+                      <div class="mockup-cmd-box">
+                        <span id="mockup-cmd-text">Запустить Paper 1.21.4 + Playit.gg</span>
+                        <span style="color:var(--accent);">▶</span>
+                      </div>
+                      <div class="mockup-status-line" id="mockup-status-line">
+                        <span>⚡</span>
+                        <span>Движок Rust + Adoptium JDK 21 готов</span>
+                      </div>
+                      <div class="mockup-log" id="mockup-log">
+                        <div class="mockup-log-line">[Engine] Проверка JDK 21 LTS... OK</div>
+                        <div class="mockup-log-line">[Paper] Загрузка билда #182 завершена</div>
+                        <div class="mockup-log-line">[Server] Done (1.42s)! Мир готов к игре</div>
+                      </div>
+                      <div class="mockup-foot-chips">
+                        <span class="mockup-chip lit">Paper</span>
+                        <span class="mockup-chip lit">Purpur</span>
+                        <span class="mockup-chip">Fabric</span>
+                        <span class="mockup-chip">NeoForge</span>
+                        <span class="mockup-chip">Playit.gg</span>
+                        <span class="mockup-chip">JDK 8/17/21</span>
+                      </div>
+                    </div>
 
-              <!-- Нижняя правая карточка -->
-              <article class="bento-card stagger" style="--i:3">
-                <div style="display:flex; flex-direction:column; gap:8px;">
-                  <div class="bento-head">
-                    <div class="bento-icon">
-                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="4" y="4" width="16" height="16" rx="3"/>
-                        <path d="M9 9h6v6H9z"/>
-                        <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 15h3M1 9h3M1 15h3"/>
-                      </svg>
-                    </div>
-                    <h2 class="bento-title">Умный менеджер Java</h2>
+                    <aside class="mockup-drawer" id="mockup-drawer">
+                      <div class="drawer-title">
+                        <span id="drawer-title-text">Сетевой туннель</span>
+                        <span style="color:var(--accent);font-family:'JetBrains Mono',monospace;font-size:9.5px;" id="drawer-tag">LIVE</span>
+                      </div>
+                      <div class="drawer-sub" id="drawer-sub-text">
+                        Прямой доступ друзьям без проброса портов и настроек роутера.
+                      </div>
+                      <div class="drawer-bars" id="drawer-bars">
+                        <div class="d-bar-row">
+                          <div class="d-bar-head"><span>Playit.gg</span><span>18 мс</span></div>
+                          <div class="d-bar-track"><div class="d-bar-fill" style="transform:scaleX(0.86)"></div></div>
+                        </div>
+                        <div class="d-bar-row">
+                          <div class="d-bar-head"><span>ZeroTier</span><span>24 мс</span></div>
+                          <div class="d-bar-track"><div class="d-bar-fill" style="transform:scaleX(0.72);background:var(--accent-warm)"></div></div>
+                        </div>
+                        <div class="d-bar-row">
+                          <div class="d-bar-head"><span>UPnP / LAN</span><span>1 мс</span></div>
+                          <div class="d-bar-track"><div class="d-bar-fill" style="transform:scaleX(0.96)"></div></div>
+                        </div>
+                      </div>
+                      <div class="drawer-matrix" id="drawer-matrix" style="display:none;"></div>
+                    </aside>
                   </div>
-                  <p class="bento-text">
-                    Автоматический подбор и изолированная загрузка нужной версии Eclipse Adoptium под выбранное ядро Minecraft.
-                  </p>
                 </div>
-                <div class="mini-pills">
-                  <span class="mini-pill">JDK 8</span>
-                  <span class="mini-pill">JDK 17</span>
-                  <span class="mini-pill jdk-active">JDK 21 LTS</span>
+              </div>
+
+              <div class="studio-caption-row">
+                <span id="studio-caption-text">Запуск локального сервера Minecraft и подбор Java в один клик.</span>
+                <div class="studio-progress-dots" aria-hidden="true">
+                  <span class="studio-pdot active" data-pdot="1"></span>
+                  <span class="studio-pdot" data-pdot="2"></span>
+                  <span class="studio-pdot" data-pdot="3"></span>
                 </div>
-              </article>
+              </div>
             </div>
           </section>
 
@@ -2096,7 +3484,7 @@
                 </div>
                 <span class="switch">
                   <input type="checkbox" id="opt-desktop" checked onchange="syncOptions()" />
-                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                  <span class="switch-track"><span class="switch-thumb"><span class="switch-led"></span></span></span>
                 </span>
               </label>
 
@@ -2107,7 +3495,7 @@
                 </div>
                 <span class="switch">
                   <input type="checkbox" id="opt-startmenu" checked onchange="syncOptions()" />
-                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                  <span class="switch-track"><span class="switch-thumb"><span class="switch-led"></span></span></span>
                 </span>
               </label>
 
@@ -2121,7 +3509,7 @@
                 </div>
                 <span class="switch">
                   <input type="checkbox" id="opt-radmin" onchange="syncOptions()" />
-                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                  <span class="switch-track"><span class="switch-thumb"><span class="switch-led"></span></span></span>
                 </span>
               </label>
             </div>
@@ -2242,7 +3630,7 @@
                 </div>
                 <span class="switch">
                   <input type="checkbox" id="opt-launch" checked onchange="syncOptions()" />
-                  <span class="switch-track"><span class="switch-thumb"></span></span>
+                  <span class="switch-track"><span class="switch-thumb"><span class="switch-led"></span></span></span>
                 </span>
               </label>
             </div>
@@ -2824,7 +4212,7 @@
     }
 
     document.querySelector(".topbar").addEventListener("mousedown", (e) => {
-      if (e.button !== 0 || e.target.closest(".win-controls")) return;
+      if (e.button !== 0 || e.target.closest(".win-controls, .topbar-controls")) return;
       sendIpc({ cmd: "drag" });
     });
 
@@ -2887,6 +4275,708 @@
       }
     };
   
+    /* ============================================================
+       ПРЕСЕТЫ, ТЕМА, ЗВУКИ (WEB AUDIO) И ФИЗИКА СНЕГА / ЧАСТИЦ
+       ============================================================ */
+    let currentPreset = localStorage.getItem("cs_installer_preset") || "base";
+    let currentTheme = localStorage.getItem("cs_installer_theme") || "dark";
+    let soundEnabled = localStorage.getItem("cs_installer_sound") !== "false";
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const SoundFX = (() => {
+      let ctx = null;
+      function getCtx() {
+        if (!soundEnabled) return null;
+        if (!ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) ctx = new AC();
+        }
+        if (ctx && ctx.state === "suspended") {
+          ctx.resume().catch(() => {});
+        }
+        return ctx;
+      }
+
+      function tone(freq, dur, type, gainVal, delay = 0, freqEnd = null) {
+        const c = getCtx();
+        if (!c) return;
+        const now = c.currentTime + delay;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (freqEnd) osc.frequency.exponentialRampToValueAtTime(freqEnd, now + dur);
+        gain.gain.setValueAtTime(gainVal, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(gain);
+        gain.connect(c.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.01);
+      }
+
+      return {
+        click() {
+          if (!soundEnabled) return;
+          if (currentPreset === "minecraft") {
+            tone(420, 0.045, "square", 0.06, 0, 190);
+            tone(840, 0.025, "triangle", 0.04, 0.01, 520);
+          } else if (currentPreset === "newyear") {
+            tone(1320, 0.09, "sine", 0.04, 0, 980);
+            tone(1760, 0.07, "sine", 0.025, 0.02, 1320);
+          } else {
+            tone(320, 0.028, "sine", 0.025, 0, 180);
+          }
+        },
+        hover() {
+          if (!soundEnabled || currentPreset !== "minecraft") return;
+          tone(580, 0.018, "triangle", 0.018, 0, 440);
+        },
+        switch(on) {
+          if (!soundEnabled) return;
+          if (currentPreset === "minecraft") {
+            tone(on ? 330 : 280, 0.05, "square", 0.05, 0, on ? 520 : 190);
+          } else if (currentPreset === "newyear") {
+            tone(on ? 1046 : 784, 0.08, "sine", 0.035, 0, on ? 1318 : 659);
+          } else {
+            tone(on ? 440 : 300, 0.035, "sine", 0.02, 0);
+          }
+        },
+        step() {
+          if (!soundEnabled) return;
+          if (currentPreset === "minecraft") {
+            tone(523.25, 0.06, "square", 0.045, 0);
+            tone(659.25, 0.07, "square", 0.045, 0.055);
+          } else if (currentPreset === "newyear") {
+            tone(1046.5, 0.14, "sine", 0.035, 0);
+            tone(1318.5, 0.16, "sine", 0.03, 0.06);
+          }
+        },
+        xpTick() {
+          if (!soundEnabled || currentPreset !== "minecraft") return;
+          const base = 740 + Math.random() * 240;
+          tone(base, 0.06, "sine", 0.03, 0, base * 1.25);
+        },
+        complete() {
+          if (!soundEnabled) return;
+          if (currentPreset === "minecraft") {
+            [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+              tone(f, 0.14, "square", 0.05, idx * 0.085);
+            });
+          } else if (currentPreset === "newyear") {
+            [783.99, 987.77, 1174.66, 1567.98].forEach((f, idx) => {
+              tone(f, 0.24, "sine", 0.04, idx * 0.09);
+            });
+          } else {
+            tone(587.33, 0.12, "sine", 0.03, 0);
+            tone(880, 0.18, "sine", 0.035, 0.08);
+          }
+        }
+      };
+    })();
+
+    function updateThemeUi() {
+      const html = document.documentElement;
+      html.setAttribute("data-preset", currentPreset);
+      html.setAttribute("data-theme", currentTheme);
+
+      document.querySelectorAll("[data-preset-btn]").forEach((btn) => {
+        const active = btn.dataset.presetBtn === currentPreset;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-selected", String(active));
+      });
+
+      const themeBtn = document.getElementById("btn-theme-toggle");
+      if (themeBtn) {
+        themeBtn.style.display = currentPreset === "base" ? "grid" : "none";
+        document.getElementById("theme-icon-sun").style.display = currentTheme === "light" ? "block" : "none";
+        document.getElementById("theme-icon-moon").style.display = currentTheme === "dark" ? "block" : "none";
+      }
+
+      const soundBtn = document.getElementById("btn-sound-toggle");
+      if (soundBtn) {
+        soundBtn.classList.toggle("sound-on", soundEnabled);
+        soundBtn.classList.toggle("muted", !soundEnabled);
+        soundBtn.setAttribute("aria-pressed", String(soundEnabled));
+        soundBtn.title = soundEnabled ? "Звуки интерфейса: Вкл" : "Звуки интерфейса: Выкл";
+        document.getElementById("sound-icon-on").style.display = soundEnabled ? "block" : "none";
+        document.getElementById("sound-icon-off").style.display = soundEnabled ? "none" : "block";
+      }
+    }
+
+    function setPreset(preset) {
+      if (!["base", "minecraft", "newyear", "legacy"].includes(preset)) return;
+      currentPreset = preset;
+      localStorage.setItem("cs_installer_preset", preset);
+      updateThemeUi();
+      SoundFX.click();
+      if (preset === "newyear") {
+        ensureSnowLoop();
+      }
+    }
+
+    function toggleTheme(event) {
+      const next = currentTheme === "dark" ? "light" : "dark";
+      const apply = () => {
+        currentTheme = next;
+        localStorage.setItem("cs_installer_theme", next);
+        updateThemeUi();
+      };
+
+      SoundFX.click();
+      if (!document.startViewTransition || prefersReducedMotion || !event) {
+        apply();
+        return;
+      }
+
+      const x = event.clientX || window.innerWidth / 2;
+      const y = event.clientY || 24;
+      const endRadius = Math.hypot(
+        Math.max(x, window.innerWidth - x),
+        Math.max(y, window.innerHeight - y)
+      );
+      const transition = document.startViewTransition(apply);
+      transition.ready.then(() => {
+        document.documentElement.animate(
+          {
+            clipPath: [
+              `circle(0px at ${x}px ${y}px)`,
+              `circle(${endRadius}px at ${x}px ${y}px)`
+            ]
+          },
+          {
+            duration: 460,
+            easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+            pseudoElement: "::view-transition-new(root)"
+          }
+        );
+      }).catch(() => {});
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      localStorage.setItem("cs_installer_sound", String(soundEnabled));
+      updateThemeUi();
+      if (soundEnabled) SoundFX.click();
+    }
+
+    // Снежные коллайдеры (только видимые элементы активного экрана и футера)
+    function getSnowColliders() {
+      const list = [];
+      document.querySelectorAll(".screen.active .btn, .screen.active .overview-hero, .screen.active .panel, .screen.active .studio-preview-card, .footer .btn").forEach((el) => {
+        const style = window.getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return;
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 12 && rect.height > 10 && rect.bottom > 0 && rect.top < window.innerHeight) {
+          list.push({ el, rect });
+        }
+      });
+      return list;
+    }
+
+    function initSnowCaps() {
+      document.querySelectorAll(".btn, .overview-hero, .bento-card, .panel, .studio-preview-card").forEach((el) => {
+        el.classList.add("has-snow");
+      });
+    }
+
+    // Canvas-движок: сугробы (heightmap), отталкивание от курсора и осыпание с кнопок
+    const fxCanvas = document.getElementById("fx-canvas");
+    const fxCtx = fxCanvas ? fxCanvas.getContext("2d") : null;
+    const snowflakes = [];
+    const burstParticles = [];
+    let bottomSnowPile = new Float32Array(window.innerWidth);
+    const snowMouse = { x: -1000, y: -1000, radius: 80 };
+    let fxRaf = null;
+    let snowSeeded = false;
+
+    window.addEventListener("mousemove", (e) => {
+      snowMouse.x = e.clientX;
+      snowMouse.y = e.clientY;
+    });
+    window.addEventListener("mouseleave", () => {
+      snowMouse.x = -1000;
+      snowMouse.y = -1000;
+    });
+
+    function resizeFxCanvas() {
+      if (!fxCanvas || !fxCtx) return;
+      const dpr = window.devicePixelRatio || 1;
+      fxCanvas.width = window.innerWidth * dpr;
+      fxCanvas.height = window.innerHeight * dpr;
+      fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      bottomSnowPile = new Float32Array(window.innerWidth);
+    }
+    window.addEventListener("resize", resizeFxCanvas);
+    resizeFxCanvas();
+
+    function spawnSnowflake(randomY = false) {
+      return {
+        x: Math.random() * window.innerWidth,
+        y: randomY ? Math.random() * window.innerHeight : -10,
+        r: Math.random() * 2.2 + 1.4,
+        speedY: Math.random() * 0.95 + 0.75,
+        speedX: (Math.random() - 0.5) * 0.5,
+        vx: 0,
+        vy: 0,
+        alpha: 0.55 + Math.random() * 0.4
+      };
+    }
+
+    function addSnowToPile(pile, col, amount, maxH, spread = 6) {
+      const len = pile.length;
+      for (let i = -spread; i <= spread; i++) {
+        const target = col + i;
+        if (target >= 0 && target < len) {
+          const factor = Math.cos((i / spread) * (Math.PI / 2));
+          pile[target] = Math.min(maxH, pile[target] + amount * factor * 0.32);
+        }
+      }
+    }
+
+    function ensureElementPile(el, width) {
+      const w = Math.max(1, Math.round(width));
+      if (!el._snowPile || el._snowPile.length !== w) {
+        el._snowPile = new Float32Array(w);
+      }
+      return el._snowPile;
+    }
+
+    function seedSettledSnow() {
+      if (snowSeeded || currentPreset !== "newyear") return;
+      const colliders = getSnowColliders();
+      if (!colliders.length) return;
+      snowSeeded = true;
+      colliders.forEach(({ el, rect }) => {
+        const pile = ensureElementPile(el, rect.width);
+        const maxH = el.classList.contains("btn") ? 6.5 : 8.5;
+        const drops = Math.max(8, Math.floor(rect.width / 10));
+        for (let i = 0; i < drops; i++) {
+          const col = 5 + Math.floor(Math.random() * Math.max(4, pile.length - 10));
+          addSnowToPile(pile, col, 2.2 + Math.random() * 2.2, maxH, 7);
+        }
+      });
+      for (let x = 0; x < bottomSnowPile.length; x += 14) {
+        addSnowToPile(bottomSnowPile, x, 3.0 + Math.random() * 2.5, 16, 12);
+      }
+    }
+
+    function drawPilePath(x0, baseY, pile) {
+      const len = pile.length;
+      if (len < 2) return;
+      fxCtx.beginPath();
+      fxCtx.moveTo(x0, baseY + 1);
+      for (let i = 0; i < len; i += 2) {
+        fxCtx.lineTo(x0 + i, baseY - pile[i]);
+      }
+      fxCtx.lineTo(x0 + len, baseY + 1);
+      fxCtx.closePath();
+      fxCtx.fillStyle = "rgba(241, 248, 255, 0.92)";
+      fxCtx.fill();
+    }
+
+    function shedSnowFromElement(el) {
+      if (!el || currentPreset !== "newyear" || prefersReducedMotion) return;
+      el.classList.remove("snow-shake");
+      void el.offsetWidth;
+      el.classList.add("snow-shake");
+      el._snowCooldownUntil = performance.now() + 2600;
+
+      const rect = el.getBoundingClientRect();
+      const pile = el._snowPile;
+      if (pile) {
+        for (let i = 0; i < pile.length; i += 6) {
+          if (pile[i] > 0.6) {
+            burstParticles.push({
+              kind: "snow",
+              x: rect.left + i,
+              y: rect.top - pile[i] * 0.5,
+              vx: (Math.random() - 0.5) * 3.0,
+              vy: -0.7 - Math.random() * 1.6,
+              size: Math.min(4.5, 2 + pile[i] * 0.4),
+              alpha: 0.95,
+              gravity: 0.11
+            });
+          }
+        }
+        pile.fill(0);
+      }
+      ensureSnowLoop();
+    }
+
+    function spawnMinecraftBurst(x, y) {
+      if (currentPreset !== "minecraft" || prefersReducedMotion) return;
+      const colors = ["#55ff55", "#3c8527", "#ffaa00", "#a3e635"];
+      for (let i = 0; i < 8; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 1.2 + Math.random() * 2.4;
+        burstParticles.push({
+          kind: "pixel",
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 1.2,
+          size: 3 + Math.floor(Math.random() * 3),
+          color: colors[i % colors.length],
+          alpha: 1,
+          gravity: 0.14
+        });
+      }
+      ensureSnowLoop();
+    }
+
+    function fxFrame() {
+      if (!fxCtx) return;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      fxCtx.clearRect(0, 0, w, h);
+
+      const isNewYear = currentPreset === "newyear" && !prefersReducedMotion;
+      if (isNewYear) {
+        if (!snowSeeded) seedSettledSnow();
+        const colliders = getSnowColliders();
+        const now = performance.now();
+
+        while (snowflakes.length < 110) {
+          snowflakes.push(spawnSnowflake(true));
+        }
+
+        // Отрисовка сугробов на видимых кнопках и карточках
+        for (let c = 0; c < colliders.length; c++) {
+          const { el, rect } = colliders[c];
+          const pile = ensureElementPile(el, rect.width);
+          drawPilePath(rect.left, rect.top + 1, pile);
+        }
+
+        // Сугроб вдоль нижней границы экрана
+        drawPilePath(0, h, bottomSnowPile);
+
+        for (let i = 0; i < snowflakes.length; i++) {
+          const s = snowflakes[i];
+          const dx = s.x - snowMouse.x;
+          const dy = s.y - snowMouse.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < snowMouse.radius && dist > 0.1) {
+            const force = (snowMouse.radius - dist) / snowMouse.radius;
+            const angle = Math.atan2(dy, dx);
+            s.vx += Math.cos(angle) * force * 1.5;
+            s.vy += Math.sin(angle) * force * 1.5;
+          }
+
+          s.x += s.speedX + s.vx;
+          s.y += s.speedY + s.vy;
+          s.vx *= 0.92;
+          s.vy *= 0.92;
+
+          if (s.x < 0) s.x = w;
+          if (s.x > w) s.x = 0;
+
+          // Оседание на кнопки/карточки
+          let landed = false;
+          for (let c = 0; c < colliders.length; c++) {
+            const { el, rect } = colliders[c];
+            if (el._snowCooldownUntil && now < el._snowCooldownUntil) continue;
+            if (s.x >= rect.left + 4 && s.x <= rect.right - 4) {
+              const pile = ensureElementPile(el, rect.width);
+              const col = Math.floor(s.x - rect.left);
+              const topY = rect.top - (pile[col] || 0);
+              if (s.y >= topY && s.y <= rect.top + 6) {
+                const maxH = el.classList.contains("btn") ? 6.5 : 8.5;
+                addSnowToPile(pile, col, s.r * 0.65, maxH, 6);
+                snowflakes[i] = spawnSnowflake(false);
+                landed = true;
+                break;
+              }
+            }
+          }
+          if (landed) continue;
+
+          // Оседание внизу экрана
+          const bCol = Math.floor(s.x);
+          if (bCol >= 0 && bCol < bottomSnowPile.length) {
+            const groundY = h - bottomSnowPile[bCol];
+            if (s.y >= groundY) {
+              addSnowToPile(bottomSnowPile, bCol, s.r * 0.55, 16, 7);
+              snowflakes[i] = spawnSnowflake(false);
+              continue;
+            }
+          }
+
+          if (s.y > h + 8) {
+            snowflakes[i] = spawnSnowflake(false);
+          }
+
+          fxCtx.beginPath();
+          fxCtx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          fxCtx.fillStyle = `rgba(255, 255, 255, ${s.alpha})`;
+          fxCtx.fill();
+        }
+      } else {
+        snowflakes.length = 0;
+        snowSeeded = false;
+      }
+
+      for (let i = burstParticles.length - 1; i >= 0; i--) {
+        const p = burstParticles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += p.gravity;
+        p.vx *= 0.985;
+        p.alpha -= p.kind === "pixel" ? 0.035 : 0.016;
+        if (p.alpha <= 0.02 || p.y > window.innerHeight + 16) {
+          burstParticles.splice(i, 1);
+          continue;
+        }
+        fxCtx.save();
+        fxCtx.globalAlpha = p.alpha;
+        if (p.kind === "pixel") {
+          fxCtx.fillStyle = p.color;
+          fxCtx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+        } else {
+          fxCtx.beginPath();
+          fxCtx.arc(p.x, p.y, p.size * 0.5, 0, Math.PI * 2);
+          fxCtx.fillStyle = "#ffffff";
+          fxCtx.fill();
+        }
+        fxCtx.restore();
+      }
+
+      if (isNewYear || burstParticles.length > 0) {
+        fxRaf = requestAnimationFrame(fxFrame);
+      } else {
+        fxRaf = null;
+      }
+    }
+
+    function ensureSnowLoop() {
+      if (!fxRaf && (currentPreset === "newyear" || burstParticles.length > 0)) {
+        fxRaf = requestAnimationFrame(fxFrame);
+      }
+    }
+
+    // rAF-оптимизированный Spotlight для карточек и магнитная кнопка CTA
+    let spotPending = false;
+    document.querySelectorAll(".overview-hero, .panel").forEach((card) => {
+      card.addEventListener("pointermove", (e) => {
+        if (spotPending) return;
+        spotPending = true;
+        requestAnimationFrame(() => {
+          const rect = card.getBoundingClientRect();
+          card.style.setProperty("--mx", (e.clientX - rect.left) + "px");
+          card.style.setProperty("--my", (e.clientY - rect.top) + "px");
+          spotPending = false;
+        });
+      });
+    });
+
+    const primaryCta = document.getElementById("btn-next");
+    if (primaryCta && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+      primaryCta.addEventListener("pointermove", (e) => {
+        if (primaryCta.disabled || prefersReducedMotion) return;
+        const rect = primaryCta.getBoundingClientRect();
+        const dx = ((e.clientX - rect.left) / rect.width - 0.5) * 6;
+        const dy = ((e.clientY - rect.top) / rect.height - 0.5) * 4;
+        primaryCta.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+      });
+      primaryCta.addEventListener("pointerleave", () => {
+        primaryCta.style.transform = "";
+      });
+    }
+
+    // Глобальный обработчик кликов/ховеров для звуков, осыпания снега и пикселей
+    document.addEventListener("click", (e) => {
+      const snowTarget = e.target.closest(".has-snow");
+      if (snowTarget && currentPreset === "newyear") {
+        shedSnowFromElement(snowTarget);
+      }
+      const btn = e.target.closest(".btn, .preset-pill, .win-btn");
+      if (btn) {
+        SoundFX.click();
+        spawnMinecraftBurst(e.clientX, e.clientY);
+      }
+    });
+
+    document.addEventListener("pointerenter", (e) => {
+      if (e.target && e.target.matches && e.target.matches(".btn, .preset-tab, .preset-pill")) {
+        SoundFX.hover();
+      }
+    }, true);
+
+    document.querySelectorAll(".switch input").forEach((inp) => {
+      inp.addEventListener("change", () => SoundFX.switch(inp.checked));
+    });
+
+    // Подключаем звуки к шагам и прогрессу установки
+    const _origGoStep = goStep;
+    goStep = function(step) {
+      _origGoStep(step);
+      snowSeeded = false;
+      if (step === 4) SoundFX.complete();
+      else SoundFX.step();
+    };
+
+    let lastSoundStage = -1;
+    const _origUpdatePipeline = updatePipelineVisuals;
+    updatePipelineVisuals = function(progress01) {
+      _origUpdatePipeline(progress01);
+      if (lastActiveIdx !== lastSoundStage && lastActiveIdx >= 0) {
+        lastSoundStage = lastActiveIdx;
+        SoundFX.xpTick();
+      }
+    };
+
+    initSnowCaps();
+    updateThemeUi();
+    ensureSnowLoop();
+
+    /* ============================================================
+       ИНТЕРАКТИВНЫЙ ПРЕВЬЮ-ВИДЖЕТ (01 ЯДРА / 02 ТУННЕЛЬ / 03 МОДУЛИ)
+       ============================================================ */
+    const STUDIO_STEPS = {
+      1: {
+        pill: "Paper 1.21.4",
+        status: "20.0 TPS",
+        cmd: "Запустить Paper 1.21.4 + Playit.gg",
+        statusLine: "Движок Rust + Adoptium JDK 21 готов",
+        logs: [
+          "[Engine] Проверка JDK 21 LTS... OK",
+          "[Paper] Загрузка билда #182 завершена",
+          "[Server] Done (1.42s)! Мир готов к игре"
+        ],
+        caption: "Запуск локального сервера Minecraft и подбор Java в один клик."
+      },
+      2: {
+        pill: "Playit.gg",
+        status: "18 мс",
+        cmd: "Открыть туннель для друзей без роутера",
+        statusLine: "Адрес: craft-srv.playit.gg → :25565",
+        logs: [
+          "[Playit] Агент подключён к ближайшему узлу",
+          "[UPnP] Порт 25565 проброшен автоматически",
+          "[LAN] Локальное обнаружение активно"
+        ],
+        caption: "Выдвигается панель маршрутизации: Playit.gg, ZeroTier и UPnP."
+      },
+      3: {
+        pill: "8 модулей",
+        status: "MODS OK",
+        cmd: "Установить моды и плагины из Modrinth",
+        statusLine: "Синхронизация плагинов и бэкапов активна",
+        logs: [
+          "[Modrinth] ViaVersion + ViaBackwards обновлены",
+          "[Backup] Снимок мира world/ сохранён (SHA-256)",
+          "[RCON] Мониторинг игроков и TPS включён"
+        ],
+        caption: "Активные модули студии: ядра, моды, RCON и авто-бэкапы."
+      }
+    };
+
+    const MATRIX_COLORS = ["#10b981", "#38bdf8", "#f59e0b", "#a855f7", "#ef4444", "#55ff55"];
+    let studioStep = 1;
+    let studioPaused = false;
+    let studioTimer = null;
+
+    function buildDrawerMatrix() {
+      const box = document.getElementById("drawer-matrix");
+      if (!box || box.children.length > 0) return;
+      for (let i = 0; i < 28; i++) {
+        const cell = document.createElement("span");
+        cell.className = "matrix-cell";
+        box.appendChild(cell);
+      }
+    }
+
+    function animateDrawerMatrix() {
+      const box = document.getElementById("drawer-matrix");
+      if (!box) return;
+      Array.from(box.children).forEach((cell, idx) => {
+        cell.classList.remove("lit");
+        cell.style.background = "";
+        setTimeout(() => {
+          if (studioStep !== 3) return;
+          if (Math.random() > 0.28) {
+            cell.style.background = MATRIX_COLORS[(idx + Math.floor(Math.random() * 4)) % MATRIX_COLORS.length];
+            cell.classList.add("lit");
+          }
+        }, 45 + idx * 22);
+      });
+    }
+
+    function setStudioStep(step, fromUser = true) {
+      studioStep = step;
+      const card = document.getElementById("studio-preview");
+      const data = STUDIO_STEPS[step];
+      if (!card || !data) return;
+
+      card.setAttribute("data-step", String(step));
+      document.querySelectorAll("[data-studio-tab]").forEach((t) => {
+        t.classList.toggle("active", Number(t.dataset.studioTab) === step);
+      });
+      document.querySelectorAll("[data-pdot]").forEach((d) => {
+        d.classList.toggle("active", Number(d.dataset.pdot) === step);
+      });
+
+      document.getElementById("mockup-core-pill").textContent = data.pill;
+      document.getElementById("mockup-status-pill").textContent = data.status;
+      document.getElementById("mockup-cmd-text").textContent = data.cmd;
+      document.getElementById("mockup-status-line").innerHTML = `<span>⚡</span><span>${data.statusLine}</span>`;
+      document.getElementById("studio-caption-text").textContent = data.caption;
+
+      const logBox = document.getElementById("mockup-log");
+      logBox.innerHTML = data.logs.map((l) => `<div class="mockup-log-line">${l}</div>`).join("");
+
+      const bars = document.getElementById("drawer-bars");
+      const matrix = document.getElementById("drawer-matrix");
+      const dTitle = document.getElementById("drawer-title-text");
+      const dSub = document.getElementById("drawer-sub-text");
+      const dTag = document.getElementById("drawer-tag");
+
+      if (step === 2) {
+        dTitle.textContent = "Сетевой туннель";
+        dTag.textContent = "LIVE";
+        dSub.textContent = "Прямой доступ друзьям без проброса портов.";
+        bars.style.display = "flex";
+        matrix.style.display = "none";
+      } else if (step === 3) {
+        dTitle.textContent = "Модули студии";
+        dTag.textContent = "8/8";
+        dSub.textContent = "Каскад активных узлов CraftSphere.";
+        bars.style.display = "none";
+        matrix.style.display = "grid";
+        buildDrawerMatrix();
+        animateDrawerMatrix();
+      }
+
+      if (fromUser) SoundFX.click();
+    }
+
+    function toggleStudioPause() {
+      studioPaused = !studioPaused;
+      const btn = document.getElementById("studio-pause-btn");
+      if (btn) btn.textContent = studioPaused ? "▶ Далее" : "❚❚ Пауза";
+      SoundFX.click();
+    }
+
+    function replayStudioPreview() {
+      studioPaused = false;
+      const btn = document.getElementById("studio-pause-btn");
+      if (btn) btn.textContent = "❚❚ Пауза";
+      setStudioStep(1, true);
+      restartStudioTimer();
+    }
+
+    function restartStudioTimer() {
+      clearInterval(studioTimer);
+      studioTimer = setInterval(() => {
+        if (studioPaused || currentStep !== 1 || prefersReducedMotion) return;
+        const next = (studioStep % 3) + 1;
+        setStudioStep(next, false);
+      }, 3600);
+    }
+
+    buildDrawerMatrix();
+    setStudioStep(1, false);
+    restartStudioTimer();
+
   </script>
 </body>
 </html>

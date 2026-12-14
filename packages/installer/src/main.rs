@@ -14,11 +14,12 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
-use wry::WebViewBuilder;
+use wry::{WebContext, WebViewBuilder};
 
 const SFX_MAGIC: &[u8; 8] = b"CSFX1400";
 const HTML_TEMPLATE: &str = include_str!("../ui/index.html");
 const ICON_PNG: &[u8] = include_bytes!("../../../assets/icon.png");
+const WEBVIEW2_BOOTSTRAPPER: &[u8] = include_bytes!("../assets/MicrosoftEdgeWebview2Setup.exe");
 
 #[derive(Debug, Clone)]
 enum UserEvent {
@@ -355,30 +356,79 @@ fn main() {
     }
 
     let (ipc_tx, ipc_rx) = mpsc::channel::<IpcMsg>();
-    let ipc_proxy = proxy.clone();
-    let webview = WebViewBuilder::new()
-        .with_html(html)
-        .with_ipc_handler(move |req| {
-            if let Ok(msg) = serde_json::from_str::<IpcMsg>(req.body()) {
-                match msg {
-                    IpcMsg::Drag => {
-                        let _ = ipc_proxy.send_event(UserEvent::StartDrag);
-                    }
-                    IpcMsg::Minimize => {
-                        let _ = ipc_proxy.send_event(UserEvent::Minimize);
-                    }
-                    IpcMsg::Close => {
-                        let _ = ipc_proxy.send_event(UserEvent::Close);
-                    }
-                    other => {
-                        let _ = ipc_tx.send(other);
-                        let _ = ipc_proxy.send_event(UserEvent::Wake);
+    let webview_data_dir = env::temp_dir().join("CraftSphereInstallerWebView2");
+    let _ = fs::create_dir_all(&webview_data_dir);
+    let mut web_context = WebContext::new(Some(webview_data_dir));
+
+    let build_webview = |ctx: &mut WebContext| {
+        let ipc_proxy = proxy.clone();
+        let ipc_tx = ipc_tx.clone();
+        WebViewBuilder::with_web_context(ctx)
+            .with_html(html.clone())
+            .with_ipc_handler(move |req| {
+                if let Ok(msg) = serde_json::from_str::<IpcMsg>(req.body()) {
+                    match msg {
+                        IpcMsg::Drag => {
+                            let _ = ipc_proxy.send_event(UserEvent::StartDrag);
+                        }
+                        IpcMsg::Minimize => {
+                            let _ = ipc_proxy.send_event(UserEvent::Minimize);
+                        }
+                        IpcMsg::Close => {
+                            let _ = ipc_proxy.send_event(UserEvent::Close);
+                        }
+                        other => {
+                            let _ = ipc_tx.send(other);
+                            let _ = ipc_proxy.send_event(UserEvent::Wake);
+                        }
                     }
                 }
+            })
+            .build(&window)
+    };
+
+    let webview = match build_webview(&mut web_context) {
+        Ok(wv) => wv,
+        Err(first_err) => {
+            let setup_path = env::temp_dir().join("MicrosoftEdgeWebview2Setup.exe");
+            let install_res = fs::write(&setup_path, WEBVIEW2_BOOTSTRAPPER)
+                .map_err(|e| format!("Не удалось распаковать WebView2: {e}"))
+                .and_then(|_| {
+                    Command::new(&setup_path)
+                        .args(["/silent", "/install"])
+                        .status()
+                        .map_err(|e| format!("Не удалось запустить установщик WebView2: {e}"))
+                });
+
+            match install_res {
+                Ok(_) => match build_webview(&mut web_context) {
+                    Ok(wv) => wv,
+                    Err(second_err) => {
+                        let _ = rfd::MessageDialog::new()
+                            .set_level(rfd::MessageLevel::Error)
+                            .set_title("CraftSphere — Ошибка WebView2")
+                            .set_description(format!(
+                                "Не удалось инициализировать Microsoft Edge WebView2.\n\nПервичная ошибка: {first_err}\nПосле автоустановки: {second_err}"
+                            ))
+                            .set_buttons(rfd::MessageButtons::Ok)
+                            .show();
+                        std::process::exit(1);
+                    }
+                },
+                Err(install_err) => {
+                    let _ = rfd::MessageDialog::new()
+                        .set_level(rfd::MessageLevel::Error)
+                        .set_title("CraftSphere — Ошибка WebView2")
+                        .set_description(format!(
+                            "Не удалось инициализировать Microsoft Edge WebView2.\n\nОшибка: {first_err}\nАвтоустановка: {install_err}"
+                        ))
+                        .set_buttons(rfd::MessageButtons::Ok)
+                        .show();
+                    std::process::exit(1);
+                }
             }
-        })
-        .build(&window)
-        .expect("Не удалось инициализировать WebView2");
+        }
+    };
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;

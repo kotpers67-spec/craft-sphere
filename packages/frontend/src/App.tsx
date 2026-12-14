@@ -19,6 +19,7 @@ import { JoinRoomModal } from './components/JoinRoomModal';
 import { CommandPalette } from './components/CommandPalette';
 import { QuickSetupWizard } from './components/QuickSetupWizard';
 import { WelcomeOnboardingModal } from './components/WelcomeOnboardingModal';
+import { PresetEffectsOverlay } from './components/PresetEffectsOverlay';
 import { api } from './services/api';
 import { friendsService } from './services/friendsService';
 import { copyToClipboard } from './utils/clipboard';
@@ -491,6 +492,7 @@ export const App: React.FC = () => {
   return (
     <ThemeProvider>
       <ToastProvider>
+        <PresetEffectsOverlay />
         <AppContent />
       </ToastProvider>
     </ThemeProvider>

@@ -136,7 +136,7 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <span className="text-[11px] font-mono tabular-nums truncate">{serverAddress}</span>
             {copied ? (
-              <Check className="w-3 h-3 text-[#10b981] shrink-0" />
+              <Check style={{ color: 'var(--accent)' }} className="w-3 h-3 shrink-0" />
             ) : (
               <Copy className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
             )}
@@ -159,7 +159,7 @@ export const Header: React.FC<HeaderProps> = ({
             className="w-full min-w-[175px] max-w-md h-8 px-3 rounded-md border hover:border-[var(--border-medium)] flex items-center justify-between gap-2 text-xs transition-colors"
           >
             <div className="flex items-center gap-2 min-w-0">
-              <Search className="w-3.5 h-3.5 text-[#3b82f6] shrink-0" />
+              <Search style={{ color: 'var(--accent)' }} className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">Команды и страницы…</span>
             </div>
             <kbd
@@ -217,7 +217,12 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={onOpenJoinRoom}
               title="Войти в комнату друга по коду"
-              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md bg-[#10b981]/10 hover:bg-[#10b981]/20 border border-[#10b981]/30 text-[#10b981] text-xs font-semibold whitespace-nowrap transition-colors shrink-0"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                borderColor: 'var(--accent)',
+                color: 'var(--accent)',
+              }}
+              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md border text-xs font-semibold whitespace-nowrap transition-opacity hover:opacity-90 shrink-0"
             >
               <LogIn className="w-3.5 h-3.5 shrink-0" />
               <span>Войти</span>

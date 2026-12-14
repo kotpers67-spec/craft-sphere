@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Sun, Moon, Palette, Check, Monitor, LayoutGrid, Sliders } from 'lucide-react';
+import { Sun, Moon, Palette, Check, Monitor, LayoutGrid, Sliders, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import {
   useTheme,
   type ThemeId,
@@ -18,6 +18,19 @@ export const ThemeSelector: React.FC = () => {
     setAccentPreset,
     customColors,
     setCustomColors,
+    preset,
+    setPreset,
+    presets,
+    glassEnabled,
+    setGlassEnabled,
+    glassBlur,
+    setGlassBlur,
+    ambientEnabled,
+    setAmbientEnabled,
+    animationDensity,
+    setAnimationDensity,
+    soundEnabled,
+    setSoundEnabled,
   } = useTheme();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -73,8 +86,114 @@ export const ThemeSelector: React.FC = () => {
             borderColor: 'var(--border-medium)',
             color: 'var(--text-primary)',
           }}
-          className="absolute right-0 mt-2 w-72 border rounded-lg shadow-2xl z-50 p-2 space-y-2.5 max-h-[80vh] overflow-y-auto"
+          className="absolute right-0 mt-2 w-80 border rounded-lg shadow-2xl z-50 p-2.5 space-y-3 max-h-[82vh] overflow-y-auto"
         >
+          {/* Presets */}
+          <div>
+            <div
+              style={{ borderColor: 'var(--border-subtle)' }}
+              className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] border-b flex items-center justify-between"
+            >
+              <span className="flex items-center gap-1.5">
+                <Sparkles className="w-3 h-3" />
+                <span>Пресет стиля</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setSoundEnabled(!soundEnabled)}
+                title={soundEnabled ? 'Звуки: Вкл' : 'Звуки: Выкл'}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[10px] hover:border-[var(--accent)]"
+              >
+                {soundEnabled ? <Volume2 className="w-3 h-3 text-[var(--accent)]" /> : <VolumeX className="w-3 h-3 text-[var(--text-muted)]" />}
+                <span>{soundEnabled ? 'Звук' : 'Тихо'}</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1 pt-1.5">
+              {presets.map((p) => {
+                const isActive = p.id === preset;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setPreset(p.id)}
+                    style={{
+                      backgroundColor: isActive ? 'var(--accent-soft)' : 'transparent',
+                      borderColor: isActive ? 'var(--accent)' : 'var(--border-subtle)',
+                    }}
+                    className="flex items-center justify-between px-2 py-1.5 rounded-md border text-[11px] font-medium text-left hover:bg-[var(--bg-subtle)] transition-colors min-w-0"
+                  >
+                    <span className="truncate text-[var(--text-primary)]">{p.name}</span>
+                    {isActive && <Check className="w-3 h-3 text-[var(--accent)] shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* SWA Effects */}
+          {preset !== 'legacy' && (
+            <div
+              style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-subtle)' }}
+              className="p-2 rounded-md border space-y-2 text-[11px]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)]">Стекло (Blur)</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={glassEnabled}
+                  onClick={() => setGlassEnabled(!glassEnabled)}
+                  className={`px-2 py-0.5 rounded border text-[10px] font-mono ${glassEnabled ? 'border-[var(--accent)] text-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] text-[var(--text-muted)]'}`}
+                >
+                  {glassEnabled ? 'ВКЛ' : 'ВЫКЛ'}
+                </button>
+              </div>
+              {glassEnabled && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-secondary)]">Размытие</span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={0}
+                      max={28}
+                      value={glassBlur}
+                      onChange={(e) => setGlassBlur(Number(e.target.value))}
+                      className="w-24 accent-[var(--accent)]"
+                    />
+                    <span className="font-mono text-[10px] min-w-[3.5ch] text-right tabular-nums">{glassBlur}px</span>
+                  </div>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)]">Фоновое свечение</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={ambientEnabled}
+                  onClick={() => setAmbientEnabled(!ambientEnabled)}
+                  className={`px-2 py-0.5 rounded border text-[10px] font-mono ${ambientEnabled ? 'border-[var(--accent)] text-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] text-[var(--text-muted)]'}`}
+                >
+                  {ambientEnabled ? 'ВКЛ' : 'ВЫКЛ'}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[var(--text-secondary)]">Анимации</span>
+                <div className="flex items-center gap-1">
+                  {(['full', 'minimal', 'off'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setAnimationDensity(mode)}
+                      className={`px-1.5 py-0.5 rounded border text-[10px] ${animationDensity === mode ? 'border-[var(--accent)] text-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-subtle)] text-[var(--text-muted)]'}`}
+                    >
+                      {mode === 'full' ? 'Полн' : mode === 'minimal' ? 'Мин' : 'Выкл'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Theme */}
           <div>
             <div

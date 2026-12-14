@@ -81,7 +81,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         {/* Brand Mark */}
         <div
-          style={{ borderColor: 'var(--border-subtle)' }}
+          style={{ WebkitAppRegion: 'drag', borderColor: 'var(--border-subtle)' } as any}
           className="h-14 w-full px-3.5 flex items-center gap-2.5 border-b shrink-0"
           title="CraftSphere"
         >
@@ -121,7 +121,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="truncate">{item.label}</span>
                 </div>
                 {isConsoleLive && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#10b981] shrink-0" />
+                  <span
+                    style={{ backgroundColor: 'var(--accent)' }}
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                  />
                 )}
               </button>
             );
@@ -164,7 +167,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     >
       {/* Brand Header */}
       <div
-        style={{ borderColor: 'var(--border-subtle)' }}
+        style={{ WebkitAppRegion: 'drag', borderColor: 'var(--border-subtle)' } as any}
         className="h-14 flex items-center px-4 border-b gap-2.5 min-w-0 shrink-0"
       >
         <div
@@ -208,7 +211,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
 
               {isConsoleLive && (
-                <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-[#10b981]/15 text-[#10b981] shrink-0">
+                <span
+                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                  className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded shrink-0"
+                >
                   Live
                 </span>
               )}

@@ -178,7 +178,7 @@ function prepareUiHtml() {
 function main() {
   prepareUiHtml();
 
-  console.log('[Installer] Building Rust SFX binary...');
+  console.log('[Installer] Building Rust SFX binary (embedded WebView2Loader.dll)...');
   execSync('cargo build --release', { cwd: installerDir, stdio: 'inherit' });
 
   const stubExe = path.join(installerDir, 'target', 'release', 'craftsphere-installer.exe');
