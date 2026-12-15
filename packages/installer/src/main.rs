@@ -271,9 +271,39 @@ fn perform_install(
     let app_exe = install_dir.join("CraftSphere.exe");
     if desktop_shortcut {
         on_progress(0.95, "Desktop\\CraftSphere 1.4.0.lnk", "—");
+        let mut desktop_dirs: Vec<PathBuf> = Vec::new();
+        if let Ok(out) = Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", "[Environment]::GetFolderPath('Desktop')"])
+            .output()
+        {
+            let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !p.is_empty() {
+                desktop_dirs.push(PathBuf::from(p));
+            }
+        }
         if let Ok(profile) = env::var("USERPROFILE") {
-            let lnk = PathBuf::from(profile).join("Desktop").join("CraftSphere.lnk");
-            create_shortcut(&app_exe, &lnk);
+            let p = PathBuf::from(&profile).join("Desktop");
+            if !desktop_dirs.contains(&p) {
+                desktop_dirs.push(p);
+            }
+            let od = PathBuf::from(&profile).join("OneDrive").join("Desktop");
+            if od.exists() && !desktop_dirs.contains(&od) {
+                desktop_dirs.push(od);
+            }
+        }
+        for var in ["OneDrive", "OneDriveConsumer"] {
+            if let Ok(od_root) = env::var(var) {
+                let od = PathBuf::from(od_root).join("Desktop");
+                if od.exists() && !desktop_dirs.contains(&od) {
+                    desktop_dirs.push(od);
+                }
+            }
+        }
+        for dir in desktop_dirs {
+            if dir.exists() {
+                let lnk = dir.join("CraftSphere.lnk");
+                create_shortcut(&app_exe, &lnk);
+            }
         }
     }
 
