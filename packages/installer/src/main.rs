@@ -321,13 +321,14 @@ fn main() {
 
     let logo_b64 = base64::engine::general_purpose::STANDARD.encode(ICON_PNG);
     let logo_uri = format!("data:image/png;base64,{logo_b64}");
-    let default_dir = expand_env_path(r"%LOCALAPPDATA%\CraftSphere")
+    let default_dir_raw = expand_env_path(r"%LOCALAPPDATA%\CraftSphere")
         .display()
-        .to_string()
-        .replace('\\', "\\\\");
+        .to_string();
+    let default_dir_js = default_dir_raw.replace('\\', "\\\\");
     let html = HTML_TEMPLATE
         .replace("__CRAFTSPHERE_LOGO_URI__", &logo_uri)
-        .replace("__DEFAULT_INSTALL_DIR__", &default_dir);
+        .replace("value=\"__DEFAULT_INSTALL_DIR__\"", &format!("value=\"{default_dir_raw}\""))
+        .replace("__DEFAULT_INSTALL_DIR__", &default_dir_js);
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();

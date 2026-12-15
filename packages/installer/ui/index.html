@@ -4278,9 +4278,16 @@
     /* ============================================================
        ПРЕСЕТЫ, ТЕМА, ЗВУКИ (WEB AUDIO) И ФИЗИКА СНЕГА / ЧАСТИЦ
        ============================================================ */
-    let currentPreset = localStorage.getItem("cs_installer_preset") || "base";
-    let currentTheme = localStorage.getItem("cs_installer_theme") || "dark";
-    let soundEnabled = localStorage.getItem("cs_installer_sound") !== "false";
+    function safeStorageGet(key) {
+      try { return window.localStorage ? window.localStorage.getItem(key) : null; } catch (_) { return null; }
+    }
+    function safeStorageSet(key, val) {
+      try { if (window.localStorage) window.localStorage.setItem(key, val); } catch (_) {}
+    }
+
+    let currentPreset = safeStorageGet("cs_installer_preset") || "base";
+    let currentTheme = safeStorageGet("cs_installer_theme") || "dark";
+    let soundEnabled = safeStorageGet("cs_installer_sound") !== "false";
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const SoundFX = (() => {
@@ -4406,7 +4413,7 @@
     function setPreset(preset) {
       if (!["base", "minecraft", "newyear", "legacy"].includes(preset)) return;
       currentPreset = preset;
-      localStorage.setItem("cs_installer_preset", preset);
+      safeStorageSet("cs_installer_preset", preset);
       updateThemeUi();
       SoundFX.click();
       if (preset === "newyear") {
@@ -4416,45 +4423,15 @@
 
     function toggleTheme(event) {
       const next = currentTheme === "dark" ? "light" : "dark";
-      const apply = () => {
-        currentTheme = next;
-        localStorage.setItem("cs_installer_theme", next);
-        updateThemeUi();
-      };
-
+      currentTheme = next;
+      safeStorageSet("cs_installer_theme", next);
+      updateThemeUi();
       SoundFX.click();
-      if (!document.startViewTransition || prefersReducedMotion || !event) {
-        apply();
-        return;
-      }
-
-      const x = event.clientX || window.innerWidth / 2;
-      const y = event.clientY || 24;
-      const endRadius = Math.hypot(
-        Math.max(x, window.innerWidth - x),
-        Math.max(y, window.innerHeight - y)
-      );
-      const transition = document.startViewTransition(apply);
-      transition.ready.then(() => {
-        document.documentElement.animate(
-          {
-            clipPath: [
-              `circle(0px at ${x}px ${y}px)`,
-              `circle(${endRadius}px at ${x}px ${y}px)`
-            ]
-          },
-          {
-            duration: 460,
-            easing: "cubic-bezier(0.16, 1, 0.3, 1)",
-            pseudoElement: "::view-transition-new(root)"
-          }
-        );
-      }).catch(() => {});
     }
 
     function toggleSound() {
       soundEnabled = !soundEnabled;
-      localStorage.setItem("cs_installer_sound", String(soundEnabled));
+      safeStorageSet("cs_installer_sound", String(soundEnabled));
       updateThemeUi();
       if (soundEnabled) SoundFX.click();
     }
