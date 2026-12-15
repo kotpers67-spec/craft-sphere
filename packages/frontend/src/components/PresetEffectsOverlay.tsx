@@ -38,6 +38,18 @@ function addSnowToPile(pile: Float32Array, col: number, amount: number, maxH: nu
   }
 }
 
+function cornerDropAt(i: number, len: number, rL: number, rR: number): number {
+  if (rL > 1 && i < rL) {
+    const dx = rL - i;
+    return rL - Math.sqrt(Math.max(0, rL * rL - dx * dx));
+  }
+  if (rR > 1 && i > len - rR) {
+    const dx = i - (len - rR);
+    return rR - Math.sqrt(Math.max(0, rR * rR - dx * dx));
+  }
+  return 0;
+}
+
 export const PresetEffectsOverlay: React.FC = () => {
   const { preset, soundEnabled, animationDensity, ambientEnabled } = useTheme();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -191,17 +203,54 @@ export const PresetEffectsOverlay: React.FC = () => {
       return p;
     };
 
-    const drawPile = (x0: number, baseY: number, pile: Float32Array) => {
-      if (pile.length < 2) return;
-      ctx.beginPath();
-      ctx.moveTo(x0, baseY + 1);
-      for (let i = 0; i < pile.length; i += 2) {
-        ctx.lineTo(x0 + i, baseY - pile[i]);
+    const radiiMap = new WeakMap<HTMLElement, { l: number; r: number }>();
+    const getRadii = (el: HTMLElement) => {
+      let r = radiiMap.get(el);
+      if (!r) {
+        const cs = getComputedStyle(el);
+        r = {
+          l: parseFloat(cs.borderTopLeftRadius) || 0,
+          r: parseFloat(cs.borderTopRightRadius) || 0,
+        };
+        radiiMap.set(el, r);
       }
-      ctx.lineTo(x0 + pile.length, baseY + 1);
-      ctx.closePath();
+      return r;
+    };
+
+    const drawPile = (x0: number, baseY: number, pile: Float32Array, rL = 0, rR = 0) => {
+      const len = pile.length;
+      if (len < 2) return;
+      let hasSnow = false;
+      for (let i = 0; i < len; i++) {
+        if (pile[i] > 0.25) {
+          hasSnow = true;
+          break;
+        }
+      }
+      if (!hasSnow) return;
+
       ctx.fillStyle = 'rgba(241, 248, 255, 0.9)';
-      ctx.fill();
+      let i = 0;
+      while (i < len) {
+        while (i < len && pile[i] <= 0.25) i++;
+        if (i >= len) break;
+        const start = i;
+        while (i < len && pile[i] > 0.25) i++;
+        const end = Math.min(len - 1, i);
+        if (end - start < 2) continue;
+
+        ctx.beginPath();
+        ctx.moveTo(x0 + start, baseY + cornerDropAt(start, len, rL, rR));
+        for (let k = start; k <= end; k += 2) {
+          ctx.lineTo(x0 + k, baseY + cornerDropAt(k, len, rL, rR) - pile[k]);
+        }
+        ctx.lineTo(x0 + end, baseY + cornerDropAt(end, len, rL, rR));
+        for (let k = end; k >= start; k -= 4) {
+          ctx.lineTo(x0 + k, baseY + cornerDropAt(k, len, rL, rR) + 0.8);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
     };
 
     let rafId = 0;
@@ -223,7 +272,8 @@ export const PresetEffectsOverlay: React.FC = () => {
 
         for (let c = 0; c < colliders.length; c++) {
           const { el, rect } = colliders[c];
-          drawPile(rect.left, rect.top + 1, getPile(el, rect.width));
+          const r = getRadii(el);
+          drawPile(rect.left, rect.top + 1, getPile(el, rect.width), r.l, r.r);
         }
         drawPile(0, h, bottomPile);
 
@@ -256,11 +306,15 @@ export const PresetEffectsOverlay: React.FC = () => {
             const { el, rect } = colliders[c];
             const cd = cooldownMapRef.current.get(el);
             if (cd && now < cd) continue;
-            if (f.x >= rect.left + 4 && f.x <= rect.right - 4) {
+            const r = getRadii(el);
+            const padL = Math.max(4, Math.ceil(r.l * 0.8));
+            const padR = Math.max(4, Math.ceil(r.r * 0.8));
+            if (f.x >= rect.left + padL && f.x <= rect.right - padR) {
               const pile = getPile(el, rect.width);
               const col = Math.floor(f.x - rect.left);
-              const topY = rect.top - (pile[col] || 0);
-              if (f.y >= topY && f.y <= rect.top + 6) {
+              const drop = cornerDropAt(col, pile.length, r.l, r.r);
+              const topY = rect.top + drop - (pile[col] || 0);
+              if (f.y >= topY && f.y <= rect.top + drop + 6) {
                 addSnowToPile(pile, col, f.r * 0.6, 6, 6);
                 flakes[i] = spawnFlake(false);
                 landed = true;

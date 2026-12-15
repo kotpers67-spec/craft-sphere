@@ -206,6 +206,11 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
 
   const [preset, setPresetState] = useState<PresetId>(() => {
+    if (localStorage.getItem('craftsphere_preset_v140') !== '1') {
+      localStorage.setItem('craftsphere_preset_v140', '1');
+      localStorage.setItem('craftsphere_preset', 'swa');
+      return 'swa';
+    }
     const saved = localStorage.getItem('craftsphere_preset') as PresetId;
     return saved && PRESETS.some((p) => p.id === saved) ? saved : 'swa';
   });
