@@ -4,7 +4,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
@@ -200,20 +200,31 @@ fn perform_install(
     fs::create_dir_all(install_dir)
         .map_err(|e| format!("Не удалось создать папку {}: {e}", install_dir.display()))?;
 
+    let _ = Command::new("taskkill")
+        .args(["/F", "/IM", "CraftSphere.exe"])
+        .output();
+
+    on_progress(0.04, "Чтение архива модулей...", "—");
     let exe_path = env::current_exe().map_err(|e| e.to_string())?;
     let (zip_start, zip_len) = find_sfx_payload_bounds(&exe_path)?;
     let file = File::open(&exe_path).map_err(|e| e.to_string())?;
-    let reader = SubReader {
-        file,
-        start: zip_start,
-        len: zip_len,
-        pos: 0,
-    };
+    let reader = BufReader::with_capacity(
+        512 * 1024,
+        SubReader {
+            file,
+            start: zip_start,
+            len: zip_len,
+            pos: 0,
+        },
+    );
 
     let mut archive = zip::ZipArchive::new(reader).map_err(|e| format!("Ошибка чтения архива: {e}"))?;
     let total_files = archive.len().max(1);
     let started = Instant::now();
+    let mut last_emit = Instant::now();
     let mut total_bytes: u64 = 0;
+
+    on_progress(0.05, "Распаковка файлов приложения...", "—");
 
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
@@ -234,10 +245,11 @@ fn perform_install(
             total_bytes += n;
         }
 
-        if i % 4 == 0 || i + 1 == total_files {
+        if last_emit.elapsed().as_millis() >= 60 || i + 1 == total_files {
+            last_emit = Instant::now();
             let secs = started.elapsed().as_secs_f64().max(0.05);
             let mb_s = (total_bytes as f64 / (1024.0 * 1024.0)) / secs;
-            let pct = 0.05 + (i as f64 / total_files as f64) * 0.85;
+            let pct = 0.05 + ((i + 1) as f64 / total_files as f64) * 0.85;
             on_progress(
                 pct,
                 &rel_path.display().to_string(),

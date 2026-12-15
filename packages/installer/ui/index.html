@@ -4518,6 +4518,29 @@
       return el._snowPile;
     }
 
+    function getSnowRadii(el) {
+      if (!el._snowRadii) {
+        const cs = getComputedStyle(el);
+        el._snowRadii = {
+          l: parseFloat(cs.borderTopLeftRadius) || 0,
+          r: parseFloat(cs.borderTopRightRadius) || 0
+        };
+      }
+      return el._snowRadii;
+    }
+
+    function cornerDropAt(i, len, rL, rR) {
+      if (rL > 1 && i < rL) {
+        const dx = rL - i;
+        return rL - Math.sqrt(Math.max(0, rL * rL - dx * dx));
+      }
+      if (rR > 1 && i > len - rR) {
+        const dx = i - (len - rR);
+        return rR - Math.sqrt(Math.max(0, rR * rR - dx * dx));
+      }
+      return 0;
+    }
+
     function seedSettledSnow() {
       if (snowSeeded || currentPreset !== "newyear") return;
       const colliders = getSnowColliders();
@@ -4525,11 +4548,16 @@
       snowSeeded = true;
       colliders.forEach(({ el, rect }) => {
         const pile = ensureElementPile(el, rect.width);
-        const maxH = el.classList.contains("btn") ? 6.5 : 8.5;
-        const drops = Math.max(8, Math.floor(rect.width / 10));
+        const { l: rL, r: rR } = getSnowRadii(el);
+        const padL = Math.max(4, Math.ceil(rL * 0.8));
+        const padR = Math.max(4, Math.ceil(rR * 0.8));
+        const span = pile.length - padL - padR;
+        if (span < 6) return;
+        const maxH = el.classList.contains("btn") ? 6.0 : 8.0;
+        const drops = Math.max(6, Math.floor(span / 10));
         for (let i = 0; i < drops; i++) {
-          const col = 5 + Math.floor(Math.random() * Math.max(4, pile.length - 10));
-          addSnowToPile(pile, col, 2.2 + Math.random() * 2.2, maxH, 7);
+          const col = padL + Math.floor(Math.random() * span);
+          addSnowToPile(pile, col, 2.2 + Math.random() * 2.0, maxH, 6);
         }
       });
       for (let x = 0; x < bottomSnowPile.length; x += 14) {
@@ -4537,18 +4565,44 @@
       }
     }
 
-    function drawPilePath(x0, baseY, pile) {
+    function drawPilePath(x0, baseY, pile, rL = 0, rR = 0) {
       const len = pile.length;
       if (len < 2) return;
-      fxCtx.beginPath();
-      fxCtx.moveTo(x0, baseY + 1);
-      for (let i = 0; i < len; i += 2) {
-        fxCtx.lineTo(x0 + i, baseY - pile[i]);
+      let hasSnow = false;
+      for (let i = 0; i < len; i++) {
+        if (pile[i] > 0.25) {
+          hasSnow = true;
+          break;
+        }
       }
-      fxCtx.lineTo(x0 + len, baseY + 1);
-      fxCtx.closePath();
+      if (!hasSnow) return;
+
       fxCtx.fillStyle = "rgba(241, 248, 255, 0.92)";
-      fxCtx.fill();
+      let i = 0;
+      while (i < len) {
+        while (i < len && pile[i] <= 0.25) i++;
+        if (i >= len) break;
+        const start = i;
+        while (i < len && pile[i] > 0.25) i++;
+        const end = Math.min(len - 1, i);
+        if (end - start < 2) continue;
+
+        fxCtx.beginPath();
+        const startDrop = cornerDropAt(start, len, rL, rR);
+        fxCtx.moveTo(x0 + start, baseY + startDrop);
+        for (let k = start; k <= end; k += 2) {
+          const drop = cornerDropAt(k, len, rL, rR);
+          fxCtx.lineTo(x0 + k, baseY + drop - pile[k]);
+        }
+        const endDrop = cornerDropAt(end, len, rL, rR);
+        fxCtx.lineTo(x0 + end, baseY + endDrop);
+        for (let k = end; k >= start; k -= 4) {
+          const drop = cornerDropAt(k, len, rL, rR);
+          fxCtx.lineTo(x0 + k, baseY + drop + 0.8);
+        }
+        fxCtx.closePath();
+        fxCtx.fill();
+      }
     }
 
     function shedSnowFromElement(el) {
@@ -4621,7 +4675,8 @@
         for (let c = 0; c < colliders.length; c++) {
           const { el, rect } = colliders[c];
           const pile = ensureElementPile(el, rect.width);
-          drawPilePath(rect.left, rect.top + 1, pile);
+          const { l: rL, r: rR } = getSnowRadii(el);
+          drawPilePath(rect.left, rect.top + 1, pile, rL, rR);
         }
 
         // Сугроб вдоль нижней границы экрана
@@ -4652,12 +4707,16 @@
           for (let c = 0; c < colliders.length; c++) {
             const { el, rect } = colliders[c];
             if (el._snowCooldownUntil && now < el._snowCooldownUntil) continue;
-            if (s.x >= rect.left + 4 && s.x <= rect.right - 4) {
+            const { l: rL, r: rR } = getSnowRadii(el);
+            const padL = Math.max(4, Math.ceil(rL * 0.8));
+            const padR = Math.max(4, Math.ceil(rR * 0.8));
+            if (s.x >= rect.left + padL && s.x <= rect.right - padR) {
               const pile = ensureElementPile(el, rect.width);
               const col = Math.floor(s.x - rect.left);
-              const topY = rect.top - (pile[col] || 0);
-              if (s.y >= topY && s.y <= rect.top + 6) {
-                const maxH = el.classList.contains("btn") ? 6.5 : 8.5;
+              const drop = cornerDropAt(col, pile.length, rL, rR);
+              const topY = rect.top + drop - (pile[col] || 0);
+              if (s.y >= topY && s.y <= rect.top + drop + 6) {
+                const maxH = el.classList.contains("btn") ? 6.0 : 8.0;
                 addSnowToPile(pile, col, s.r * 0.65, maxH, 6);
                 snowflakes[i] = spawnSnowflake(false);
                 landed = true;
