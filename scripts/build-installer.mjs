@@ -189,10 +189,16 @@ function main() {
   // Вшиваем иконку напрямую в PE-ресурсы stub.exe через rcedit-x64.exe (до добавления SFX-хвоста)
   const iconIco = path.join(root, 'assets', 'icon.ico');
   const rceditCandidates = [
+    path.join(root, 'scripts', 'bin', 'rcedit-x64.exe'),
+    path.join(process.env.LOCALAPPDATA || '', 'hermes', 'hermes-agent', 'apps', 'desktop', 'node_modules', 'rcedit', 'bin', 'rcedit-x64.exe'),
     path.join(process.env.LOCALAPPDATA || '', 'electron-builder', 'Cache', 'winCodeSign', '165995127', 'rcedit-x64.exe'),
     path.join(process.env.LOCALAPPDATA || '', 'electron-builder', 'Cache', 'winCodeSign', '231205591', 'rcedit-x64.exe'),
+    'I:\\Development\\Santiya\\node_modules\\electron-winstaller\\vendor\\rcedit.exe',
   ];
   const rceditPath = rceditCandidates.find((p) => fs.existsSync(p));
+  if (!rceditPath) {
+    console.warn('[Installer] WARNING: rcedit-x64.exe не найден, иконка CraftSphere.exe не будет обновлена!');
+  }
   if (rceditPath && fs.existsSync(iconIco)) {
     console.log('[Installer] Embedding icon via rcedit-x64...');
     execSync(`"${rceditPath}" "${stubExe}" --set-icon "${iconIco}"`, { stdio: 'inherit' });
