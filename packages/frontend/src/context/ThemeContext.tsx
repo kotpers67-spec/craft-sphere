@@ -230,6 +230,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (localStorage.getItem('craftsphere_preset_v150') !== '1') {
       localStorage.setItem('craftsphere_preset_v150', '1');
       localStorage.setItem('craftsphere_preset', 'liquid');
+      localStorage.setItem('craftsphere_accent_preset', 'cyan');
       return 'liquid';
     }
     const saved = localStorage.getItem('craftsphere_preset') as PresetId;

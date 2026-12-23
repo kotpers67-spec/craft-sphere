@@ -91,7 +91,7 @@ export const Header: React.FC<HeaderProps> = ({
           backgroundColor: 'var(--bg-header)',
           borderColor: 'var(--border-subtle)',
         } as any}
-        className="relative min-h-14 py-2 border-b px-4 pr-[156px] flex flex-wrap items-center justify-between gap-2.5 select-none min-w-0"
+        className="relative min-h-14 py-2 border-b px-3 pr-[148px] flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 select-none min-w-0"
       >
         {/* Left: Brand (split only) + Server Switcher + Status + Address */}
         <div
@@ -108,7 +108,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )}
 
-          <div className="w-[160px] sm:w-[185px] min-w-0 shrink-0 overflow-hidden">
+          <div className="w-[140px] lg:w-[165px] min-w-0 shrink-0 overflow-hidden">
             <ServerSelector
               servers={servers}
               currentServerId={currentServerId}
@@ -146,7 +146,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Center: Ctrl+K Command Palette Trigger Bar */}
         <div
           style={{ WebkitAppRegion: 'no-drag' } as any}
-          className="flex-1 flex justify-center min-w-[180px] px-1"
+          className="flex-1 flex justify-center min-w-[120px] px-1"
         >
           <button
             type="button"
@@ -156,7 +156,7 @@ export const Header: React.FC<HeaderProps> = ({
               borderColor: 'var(--border-subtle)',
               color: 'var(--text-muted)',
             }}
-            className="w-full min-w-[175px] max-w-md h-8 px-3 rounded-md border hover:border-[var(--border-medium)] flex items-center justify-between gap-2 text-xs transition-colors"
+            className="w-full min-w-[120px] max-w-md h-8 px-2.5 rounded-md border hover:border-[var(--border-medium)] flex items-center justify-between gap-2 text-xs transition-colors"
           >
             <div className="flex items-center gap-2 min-w-0">
               <Search style={{ color: 'var(--accent)' }} className="w-3.5 h-3.5 shrink-0" />
@@ -168,17 +168,17 @@ export const Header: React.FC<HeaderProps> = ({
                 borderColor: 'var(--border-subtle)',
                 color: 'var(--text-secondary)',
               }}
-              className="hidden lg:inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums shrink-0"
+              className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums shrink-0"
             >
               Ctrl+K
             </kbd>
           </button>
         </div>
 
-        {/* Right: Quick Controls (Protected by pr-[156px] for Electron window buttons) */}
+        {/* Right: Quick Controls (Protected by pr-[148px] for Electron window buttons) */}
         <div
           style={{ WebkitAppRegion: 'no-drag' } as any}
-          className="flex items-center flex-wrap gap-1.5 min-w-0"
+          className="flex items-center flex-wrap lg:flex-nowrap gap-1.5 min-w-0 shrink-0"
         >
           {onOpenImport && (
             <button
@@ -206,7 +206,7 @@ export const Header: React.FC<HeaderProps> = ({
               borderColor: 'var(--border-subtle)',
               color: 'var(--text-secondary)',
             }}
-            className="hidden lg:inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md border hover:text-[var(--text-primary)] text-xs font-medium whitespace-nowrap transition-colors shrink-0"
+            className="hidden xl:inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md border hover:text-[var(--text-primary)] text-xs font-medium whitespace-nowrap transition-colors shrink-0"
           >
             <Wand2 style={{ color: 'var(--accent)' }} className="w-3.5 h-3.5 shrink-0" />
             <span>Мастер</span>
@@ -220,11 +220,11 @@ export const Header: React.FC<HeaderProps> = ({
               style={{
                 backgroundColor: 'var(--accent-soft)',
                 borderColor: 'var(--accent)',
-                color: 'var(--accent)',
+                color: 'var(--text-primary)',
               }}
-              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md border text-xs font-semibold whitespace-nowrap transition-opacity hover:opacity-90 shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-opacity hover:opacity-90 shrink-0"
             >
-              <LogIn className="w-3.5 h-3.5 shrink-0" />
+              <LogIn style={{ color: 'var(--accent)' }} className="w-3.5 h-3.5 shrink-0" />
               <span>Войти</span>
             </button>
           )}
@@ -237,11 +237,11 @@ export const Header: React.FC<HeaderProps> = ({
               style={{
                 backgroundColor: 'var(--accent-soft)',
                 borderColor: 'var(--accent)',
-                color: 'var(--accent)',
+                color: 'var(--text-primary)',
               }}
-              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md border text-xs font-semibold whitespace-nowrap transition-opacity hover:opacity-90 shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-opacity hover:opacity-90 shrink-0"
             >
-              <Gamepad2 className="w-3.5 h-3.5 shrink-0" />
+              <Gamepad2 style={{ color: 'var(--accent)' }} className="w-3.5 h-3.5 shrink-0" />
               <span>Играть</span>
             </button>
           )}

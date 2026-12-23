@@ -45,25 +45,24 @@ export const MetricCard: React.FC<MetricCardProps> = ({
 
   return (
     <div className="swiss-card p-4 flex flex-col justify-between select-none min-w-0">
-      <div className="flex items-start justify-between gap-2 mb-3 min-w-0">
-        <div className="min-w-0">
-          <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] truncate leading-none">
-            {label}
-          </p>
-          <div className="flex items-baseline gap-2 mt-2 min-w-0">
-            <span className="text-2xl font-bold tracking-tight tabular-nums text-[var(--text-primary)] truncate">
-              {value}
-            </span>
-            {subValue && (
-              <span className="text-xs text-[var(--text-muted)] tabular-nums truncate">
-                {subValue}
-              </span>
-            )}
-          </div>
+      <div className="flex items-center justify-between gap-2 mb-2 min-w-0">
+        <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] leading-tight">
+          {label}
+        </p>
+        <div className={`p-1.5 rounded-md border ${scheme.iconBg} shrink-0`}>
+          <Icon className="w-3.5 h-3.5 stroke-[1.75]" />
         </div>
-        <div className={`p-2 rounded-md border ${scheme.iconBg} shrink-0`}>
-          <Icon className="w-4 h-4 stroke-[1.75]" />
-        </div>
+      </div>
+
+      <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 mb-3 min-w-0">
+        <span className="text-xl xl:text-2xl font-bold tracking-tight tabular-nums text-[var(--text-primary)] whitespace-nowrap">
+          {value}
+        </span>
+        {subValue && (
+          <span className="text-xs text-[var(--text-muted)] tabular-nums whitespace-nowrap">
+            {subValue}
+          </span>
+        )}
       </div>
 
       {percent !== undefined && (

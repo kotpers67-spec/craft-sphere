@@ -171,12 +171,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 style={{
                   backgroundColor: 'var(--accent-soft)',
                   borderColor: 'var(--accent)',
-                  color: 'var(--accent)',
+                  color: 'var(--text-primary)',
                 }}
                 className="px-3.5 py-2 rounded-md border font-semibold text-xs transition-opacity hover:opacity-90 flex items-center gap-1.5"
                 title={`Скопировать ${primaryAddress} и открыть TLauncher`}
               >
-                <Gamepad2 className="w-3.5 h-3.5" />
+                <Gamepad2 style={{ color: 'var(--accent)' }} className="w-3.5 h-3.5" />
                 <span>Играть (TLauncher)</span>
               </button>
             )}
