@@ -21,6 +21,9 @@ export const ThemeSelector: React.FC = () => {
     preset,
     setPreset,
     presets,
+    liquidPalette,
+    setLiquidPalette,
+    liquidPalettes,
     glassEnabled,
     setGlassEnabled,
     glassBlur,
@@ -129,6 +132,43 @@ export const ThemeSelector: React.FC = () => {
               })}
             </div>
           </div>
+
+          {/* Liquid Glass Palettes */}
+          {preset === 'liquid' && (
+            <div
+              style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-subtle)' }}
+              className="p-2 rounded-md border space-y-1.5 text-[11px]"
+            >
+              <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                Палитра Liquid Glass
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {liquidPalettes.map((lp) => {
+                  const isActive = lp.id === liquidPalette;
+                  return (
+                    <button
+                      key={lp.id}
+                      type="button"
+                      onClick={() => setLiquidPalette(lp.id)}
+                      style={{
+                        borderColor: isActive ? lp.accentHex : 'var(--border-subtle)',
+                        backgroundColor: isActive ? 'var(--accent-soft)' : 'transparent',
+                      }}
+                      className="flex items-center gap-1.5 px-1.5 py-1 rounded border text-[10.5px] font-medium hover:bg-[var(--bg-subtle)] transition-colors min-w-0"
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{
+                          background: `linear-gradient(135deg, ${lp.accentHex}, ${lp.orbHex})`,
+                        }}
+                      />
+                      <span className="truncate text-[var(--text-primary)]">{lp.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* SWA Effects */}
           {preset !== 'legacy' && (

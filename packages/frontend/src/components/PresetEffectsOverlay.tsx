@@ -388,10 +388,34 @@ export const PresetEffectsOverlay: React.FC = () => {
     };
   }, [preset, animationDensity]);
 
+  useEffect(() => {
+    if (preset !== 'liquid' || animationDensity === 'off') return;
+    const onPointerMove = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      const card = target?.closest('.swiss-card, .swiss-panel') as HTMLElement | null;
+      if (!card) return;
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+      card.style.setProperty('--my', `${e.clientY - rect.top}px`);
+    };
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    return () => window.removeEventListener('pointermove', onPointerMove);
+  }, [preset, animationDensity]);
+
   if (preset === 'legacy') return null;
 
   return (
     <>
+      {preset === 'liquid' && ambientEnabled && (
+        <div aria-hidden="true" className="lg-bg">
+          <div className="lg-orb lg-orb-1" />
+          <div className="lg-orb lg-orb-2" />
+          <div className="lg-orb lg-orb-3" />
+          <div className="lg-orb lg-orb-4" />
+          <div className="lg-grid" />
+        </div>
+      )}
+
       {preset === 'swa' && ambientEnabled && (
         <div
           aria-hidden="true"

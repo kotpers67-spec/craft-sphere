@@ -3,7 +3,8 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 export type ThemeId = 'dark' | 'light' | 'classic' | 'oled';
 export type LayoutId = 'bento' | 'asymmetric' | 'split';
 export type AccentPresetId = 'emerald' | 'amber' | 'cyan' | 'custom';
-export type PresetId = 'swa' | 'minecraft' | 'newyear' | 'legacy';
+export type PresetId = 'liquid' | 'swa' | 'minecraft' | 'newyear' | 'legacy';
+export type LiquidPaletteId = 'crystal' | 'obsidian' | 'emerald' | 'amber' | 'rose' | 'aurora';
 export type AnimationDensity = 'full' | 'minimal' | 'off';
 
 export interface PresetOption {
@@ -12,8 +13,25 @@ export interface PresetOption {
   description: string;
 }
 
+export interface LiquidPaletteOption {
+  id: LiquidPaletteId;
+  name: string;
+  accentHex: string;
+  orbHex: string;
+}
+
+export const LIQUID_PALETTES: LiquidPaletteOption[] = [
+  { id: 'crystal', name: 'Crystal', accentHex: '#38bdf8', orbHex: '#6366f1' },
+  { id: 'obsidian', name: 'Obsidian', accentHex: '#8b5cf6', orbHex: '#d946ef' },
+  { id: 'emerald', name: 'Emerald', accentHex: '#10b981', orbHex: '#2dd4bf' },
+  { id: 'amber', name: 'Amber', accentHex: '#f97316', orbHex: '#fbbf24' },
+  { id: 'rose', name: 'Rose', accentHex: '#f43f5e', orbHex: '#ec4899' },
+  { id: 'aurora', name: 'Aurora', accentHex: '#22d3ee', orbHex: '#a855f7' },
+];
+
 export const PRESETS: PresetOption[] = [
-  { id: 'swa', name: 'SWA (Новый)', description: 'Тактильный неоморфизм и стекло SWA Windows UI' },
+  { id: 'liquid', name: 'Liquid Glass', description: 'Живое стекло Apple Liquid Glass, цветные сферы и кристальная сетка' },
+  { id: 'swa', name: 'SWA', description: 'Тактильный неоморфизм и стекло SWA Windows UI' },
   { id: 'minecraft', name: 'Minecraft', description: 'Пиксельные блоки, XP-акценты и звуки' },
   { id: 'newyear', name: 'Новый год', description: 'Зимняя палитра, гирлянда и падающий снег' },
   { id: 'legacy', name: 'Старый вид', description: 'Классический дизайн без новых эффектов' },
@@ -167,6 +185,9 @@ interface ThemeContextType {
   preset: PresetId;
   setPreset: (preset: PresetId) => void;
   presets: PresetOption[];
+  liquidPalette: LiquidPaletteId;
+  setLiquidPalette: (palette: LiquidPaletteId) => void;
+  liquidPalettes: LiquidPaletteOption[];
   glassEnabled: boolean;
   setGlassEnabled: (v: boolean) => void;
   glassBlur: number;
@@ -206,13 +227,18 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
 
   const [preset, setPresetState] = useState<PresetId>(() => {
-    if (localStorage.getItem('craftsphere_preset_v140') !== '1') {
-      localStorage.setItem('craftsphere_preset_v140', '1');
-      localStorage.setItem('craftsphere_preset', 'swa');
-      return 'swa';
+    if (localStorage.getItem('craftsphere_preset_v150') !== '1') {
+      localStorage.setItem('craftsphere_preset_v150', '1');
+      localStorage.setItem('craftsphere_preset', 'liquid');
+      return 'liquid';
     }
     const saved = localStorage.getItem('craftsphere_preset') as PresetId;
-    return saved && PRESETS.some((p) => p.id === saved) ? saved : 'swa';
+    return saved && PRESETS.some((p) => p.id === saved) ? saved : 'liquid';
+  });
+
+  const [liquidPalette, setLiquidPaletteState] = useState<LiquidPaletteId>(() => {
+    const saved = localStorage.getItem('craftsphere_liquid_palette') as LiquidPaletteId;
+    return saved && LIQUID_PALETTES.some((p) => p.id === saved) ? saved : 'crystal';
   });
 
   const [glassEnabled, setGlassEnabledState] = useState<boolean>(() => {
@@ -221,7 +247,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [glassBlur, setGlassBlurState] = useState<number>(() => {
     const n = Number(localStorage.getItem('craftsphere_glass_blur'));
-    return Number.isFinite(n) && n >= 0 && n <= 28 ? n : 14;
+    return Number.isFinite(n) && n >= 0 && n <= 28 ? n : 22;
   });
 
   const [ambientEnabled, setAmbientEnabledState] = useState<boolean>(() => {
@@ -292,14 +318,21 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     localStorage.setItem('craftsphere_sound', String(v));
   };
 
+  const setLiquidPalette = (p: LiquidPaletteId) => {
+    setLiquidPaletteState(p);
+    localStorage.setItem('craftsphere_liquid_palette', p);
+    document.documentElement.setAttribute('data-liquid-palette', p);
+  };
+
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-preset', preset);
+    root.setAttribute('data-liquid-palette', liquidPalette);
     root.setAttribute('data-glass', glassEnabled ? 'on' : 'off');
     root.setAttribute('data-ambient', ambientEnabled ? 'on' : 'off');
     root.setAttribute('data-anim', animationDensity);
     root.style.setProperty('--lg-blur', `${glassBlur}px`);
-  }, [preset, glassEnabled, glassBlur, ambientEnabled, animationDensity]);
+  }, [preset, liquidPalette, glassEnabled, glassBlur, ambientEnabled, animationDensity]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -311,6 +344,17 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     const root = document.documentElement;
+    if (preset === 'liquid') {
+      const lp = LIQUID_PALETTES.find((p) => p.id === liquidPalette) || LIQUID_PALETTES[0];
+      const activeAccent = accentPreset === 'custom' && customColors.accent ? customColors.accent : lp.accentHex;
+      root.style.setProperty('--accent', activeAccent);
+      root.style.setProperty('--accent-hover', activeAccent);
+      root.style.setProperty('--accent-soft', hexToRgba(activeAccent, 0.16));
+      root.style.removeProperty('--bg-app');
+      root.style.removeProperty('--bg-card');
+      return;
+    }
+
     const presetObj = ACCENT_PRESETS.find((p) => p.id === accentPreset) || ACCENT_PRESETS[0];
     const activeAccent = accentPreset === 'custom' && customColors.accent ? customColors.accent : presetObj.accentHex;
     const activeHover = accentPreset === 'custom' ? activeAccent : presetObj.hoverHex;
@@ -333,7 +377,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } else {
       root.style.removeProperty('--bg-card');
     }
-  }, [accentPreset, customColors, theme, preset]);
+  }, [accentPreset, customColors, theme, preset, liquidPalette]);
 
   return (
     <ThemeContext.Provider
@@ -352,6 +396,9 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         preset,
         setPreset,
         presets: PRESETS,
+        liquidPalette,
+        setLiquidPalette,
+        liquidPalettes: LIQUID_PALETTES,
         glassEnabled,
         setGlassEnabled,
         glassBlur,
