@@ -73,15 +73,19 @@
     } catch { return null; }
   }
   const endpoint = validatedEndpoint(raw);
+  const nativeBridge = location.protocol === 'file:' && globalThis.window?.craftSphere?.diagnostics && typeof window.craftSphere.diagnostics.status === 'function' ? window.craftSphere.diagnostics : null;
+  let nativeReady = false, nativeAvailable = false, nativeAllowed = null, nativePending = false;
   if (!project || !/^[a-z0-9-]+$/.test(project) || !version ||
       !/^\d+(?:\.\d+)*(?:-[a-zA-Z0-9.-]+)?$/.test(version) || version.length > 40) return;
   const key = 'hdb-telemetry-consent-v1:' + project;
   const rateKey = 'hdb-telemetry-rate-v1:' + project;
   const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  const supports = !!(endpoint && globalThis.crypto && typeof crypto.randomUUID === 'function' &&
+  const supportsWeb = !!(endpoint && globalThis.crypto && typeof crypto.randomUUID === 'function' &&
     typeof fetch === 'function' && typeof AbortController === 'function');
+  function isSupported() { return nativeBridge ? nativeReady && nativeAvailable : supportsWeb; }
   function preference() {
-    if (!supports) return null;
+    if (!isSupported()) return null;
+    if (nativeBridge) return nativeAllowed === null ? null : {allowed:nativeAllowed,id:nativeAllowed?'native':undefined};
     try {
       const record = JSON.parse(localStorage.getItem(key) || 'null');
       if (!record || record.endpoint !== endpoint || record.origin !== location.origin) return null;
@@ -130,6 +134,7 @@
       if (code !== 'UNHANDLED_EXCEPTION') return;
       payload.error_code = code;
     }
+    if (nativeBridge) { Promise.resolve(nativeBridge.event(event,code)).catch(()=>{}); return; }
     if (!claimRateSlot(record,event)) return;
     const controller = new AbortController();
     inFlight = controller;
@@ -154,8 +159,9 @@
     for (const control of document.querySelectorAll('[data-hdb-telemetry-toggle]')) {
       control.checked = !!record;
       control.setAttribute('aria-checked', String(control.checked));
-      control.disabled = !supports && !record;
+      control.disabled = nativePending || (!isSupported() && !record);
     }
+    for (const note of document.querySelectorAll('[data-hdb-telemetry-unavailable]')) note.hidden=isSupported()||!!nativeBridge&&!nativeReady;
   }
   function sync() {
     const record = activeConsent();
@@ -170,7 +176,19 @@
     updateBanner();
   }
   function choose(enabled) {
-    if (!supports) { updateControls(); updateBanner(); return; }
+    if (!isSupported() || nativePending) { updateControls(); updateBanner(); return; }
+    if (nativeBridge) {
+      nativePending = true;
+      if (!enabled) { suppress=true; stop(); }
+      updateControls();
+      Promise.resolve(nativeBridge.choose(enabled)).then(state=>{
+        nativeAvailable=state.available===true;
+        nativeAllowed=typeof state.allowed==='boolean'?state.allowed:null;
+        suppress=false;
+        if(!state.saved && bannerStatus)bannerStatus.textContent='Не удалось сохранить выбор. Отправка отключена.';
+      }).catch(()=>{nativeAllowed=false;suppress=true;}).finally(()=>{nativePending=false;sync();});
+      return;
+    }
     if (!enabled) {
       suppress = true;
       stop();
@@ -201,7 +219,7 @@
   }
   // First-visit notice does not block the site, no choice is preselected and both buttons are equal.
   function updateBanner() {
-    if (!supports || suppress || preference()) {
+    if (!isSupported() || suppress || preference()) {
       if (banner) { banner.remove(); banner=null; bannerStatus=null; }
       return;
     }
@@ -217,7 +235,7 @@
     title.className='hdb-diag-title';
     const p=document.createElement('p');
     p.className='hdb-diag-copy';
-    p.textContent=en ? 'Optional diagnostics send project and version, a random browser-install ID, launch/activity and a fixed error category. The network IP is used separately only to prevent misuse. No account data, content, full error text, device fingerprints or URLs. After allowing, activity is sent automatically at most every six hours. Change your choice anytime in Diagnostics.' : 'Добровольная диагностика отправляет проект, версию, случайный ID установки, запуск/активность и фиксированную категорию ошибки. Сетевой IP используется отдельно только для защиты от злоупотреблений. Учётные данные, содержимое, тексты ошибок, отпечатки устройства и URL не отправляются. После согласия активность отправляется автоматически не чаще раза в шесть часов. Выбор можно изменить в разделе «Диагностика».';
+    p.textContent=en ? 'Optional diagnostics send project, version, OS category, a random installation ID, launch/activity and a fixed error category. The network IP is used separately only to prevent misuse. No account data, content, full error text, device fingerprints or URLs. After allowing, activity is sent automatically at most every six hours. Change your choice anytime in Diagnostics.' : 'Добровольная диагностика отправляет проект, версию, тип ОС, случайный ID установки, запуск/активность и фиксированную категорию ошибки. Сетевой IP используется отдельно только для защиты от злоупотреблений. Учётные данные, содержимое, тексты ошибок, отпечатки устройства и URL не отправляются. После согласия активность отправляется автоматически не чаще раза в шесть часов. Выбор можно изменить в разделе «Диагностика».';
     const row=document.createElement('div');
     row.className='hdb-diag-actions';
     const allow=document.createElement('button');
@@ -252,7 +270,7 @@
     title.className='hdb-diag-summary';
     const p=document.createElement('p');
     p.className='hdb-diag-copy';
-    p.textContent=en ? 'Optional diagnostics send project and version, random browser-install ID, launch/heartbeat and a fixed error category. The server uses network IP only to prevent misuse, separately from statistics. No account data, content, full errors, device fingerprints or URLs. Heartbeat at most every six hours per installation. Opt out here at any time.' : 'Добровольная диагностика отправляет проект, версию, случайный ID установки в браузере, запуск/активность и фиксированную категорию ошибки. Сервер использует сетевой IP только для защиты от злоупотреблений, отдельно от статистики. Учётные данные, содержимое, тексты ошибок, отпечатки устройства и URL не отправляются. Активность отправляется не чаще раза в шесть часов на установку. Отключить отправку можно здесь в любой момент.';
+    p.textContent=en ? 'Optional diagnostics send project, version, OS category, random installation ID, launch/heartbeat and a fixed error category. The server uses network IP only to prevent misuse, separately from statistics. No account data, content, full errors, device fingerprints or URLs. Heartbeat at most every six hours per installation. Opt out here at any time.' : 'Добровольная диагностика отправляет проект, версию, случайный ID установки, запуск/активность и фиксированную категорию ошибки. Сервер использует сетевой IP только для защиты от злоупотреблений, отдельно от статистики. Учётные данные, содержимое, тексты ошибок, отпечатки устройства и URL не отправляются. Активность отправляется не чаще раза в шесть часов на установку. Отключить отправку можно здесь в любой момент.';
     const label=document.createElement('label');
     label.className='hdb-diag-choice';
     const input=document.createElement('input');
@@ -275,9 +293,11 @@
     switchBox.append(input,switchTrack);
     label.append(text,switchBox);
     details.append(title,p,label);
-    if (!supports) {
+    {
       const note=document.createElement('p');
       note.className='hdb-diag-note';
+      note.setAttribute('data-hdb-telemetry-unavailable','');
+      note.hidden=isSupported()||!!nativeBridge&&!nativeReady;
       note.textContent=en?'Diagnostics server is not configured or available for this origin. Nothing is sent.':'Сервер диагностики не настроен или недоступен для этого адреса. Данные не отправляются.';
       details.append(note);
     }
@@ -310,7 +330,7 @@
   addEventListener('unhandledrejection', () => send('error','UNHANDLED_EXCEPTION'));
   addEventListener('pagehide', stop);
   addEventListener('pageshow', () => sync());
-  sync();
+  if(nativeBridge){Promise.resolve(nativeBridge.status()).then(state=>{nativeReady=true;nativeAvailable=state.available===true;nativeAllowed=typeof state.allowed==='boolean'?state.allowed:null;sync();}).catch(()=>{nativeReady=true;nativeAvailable=false;sync();});}else sync();
 })();
   </script>
 </body>

@@ -1,4 +1,5 @@
-import { app, BrowserWindow, shell, ipcMain } from 'electron';
+import { app, BrowserWindow, shell, ipcMain, dialog, type IpcMainInvokeEvent } from 'electron';
+import { NativeDiagnostics, trustedRendererUrl, type ChoiceStatus } from './native-diagnostics';
 import path from 'path';
 import fs from 'fs';
 import { BackendProcessManager } from './backend-manager';
@@ -33,6 +34,8 @@ class CraftSphereDesktopApp {
   private unregisterIpc: (() => void) | null = null;
   private isQuitting: boolean = false;
   private pendingDeepLink: DeepLinkPayload | null = null;
+  private nativeDiagnostics: NativeDiagnostics | null = null;
+  private diagnosticsFrontendPath: string | null = null;
   private readonly isDev: boolean;
   private readonly isHeadless: boolean;
 
@@ -93,6 +96,32 @@ class CraftSphereDesktopApp {
     await app.whenReady();
 
     this.unregisterIpc = registerIpcHandlers(() => this.mainWindow);
+    // Only the exact packaged index.html main frame may access the fixed diagnostics interface.
+    const expected = findFrontendHtmlPath();
+    if (app.isPackaged && !this.isDev && !this.isHeadless && process.platform === 'win32' && expected) {
+      this.diagnosticsFrontendPath=expected;
+      this.nativeDiagnostics=new NativeDiagnostics(app.getPath('userData'),app.getVersion());
+    }
+    const trusted=(event:IpcMainInvokeEvent)=>!!(this.mainWindow && !this.mainWindow.isDestroyed() &&
+      this.diagnosticsFrontendPath && event.sender===this.mainWindow.webContents &&
+      !!event.senderFrame && event.senderFrame===this.mainWindow.webContents.mainFrame &&
+      trustedRendererUrl(event.senderFrame.url,this.diagnosticsFrontendPath));
+    const unavailable:ChoiceStatus={available:false,allowed:null,saved:false};
+    ipcMain.handle('diagnostics:status',(event)=>trusted(event)&&this.nativeDiagnostics?this.nativeDiagnostics.status():unavailable);
+    ipcMain.handle('diagnostics:choose',async(event,allowed:unknown)=>{
+      if(!trusted(event)||!this.nativeDiagnostics||!this.mainWindow)return unavailable;
+      return this.nativeDiagnostics.choose(allowed,async()=>{
+        const result=await dialog.showMessageBox(this.mainWindow!,{
+          type:'question',title:'CraftSphere — диагностика',
+          message:'Разрешить отправку необязательной диагностики?',
+          detail:'На сервер диагностики HDB отправляется версия программы, Windows, случайный ID установки, запуск/активность и только категория ошибки. IP используется отдельно для защиты сервера. Личные данные, тексты ошибок, адреса и записи не отправляются. Вы можете отключить отправку в настройках.',
+          buttons:['Разрешить','Нет, спасибо'],defaultId:1,cancelId:1,noLink:true
+        });
+        return result.response===0 && trusted(event);
+      });
+    });
+    ipcMain.handle('diagnostics:event',(event,kind:unknown,code:unknown)=>trusted(event)&&this.nativeDiagnostics?this.nativeDiagnostics.event(kind,code):false);
+
     ipcMain.handle('app:get-pending-deep-link', () => {
       const link = this.pendingDeepLink;
       this.pendingDeepLink = null;
@@ -256,6 +285,7 @@ class CraftSphereDesktopApp {
       if (!this.isQuitting) {
         event.preventDefault();
         this.isQuitting = true;
+        this.nativeDiagnostics?.stop();
 
         try {
           await this.backendManager.gracefulStop();

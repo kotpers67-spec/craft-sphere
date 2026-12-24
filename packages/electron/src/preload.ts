@@ -3,6 +3,7 @@ import type { DeepLinkPayload } from './deep-link';
 
 export interface CraftSphereElectronAPI {
   readonly platform: NodeJS.Platform;
+  readonly diagnostics: {status():Promise<{available:boolean;allowed:boolean|null;saved:boolean}>; choose(allowed:boolean):Promise<{available:boolean;allowed:boolean|null;saved:boolean}>; event(kind:'startup'|'heartbeat'|'error',code?:'UNHANDLED_EXCEPTION'):Promise<boolean>};
   getAppVersion(): Promise<string>;
   minimize(): Promise<void>;
   maximize(): Promise<void>;
@@ -39,6 +40,7 @@ export interface CraftSphereElectronAPI {
 
 const electronAPI: CraftSphereElectronAPI = {
   platform: process.platform,
+  diagnostics: { status:()=>ipcRenderer.invoke('diagnostics:status'), choose:(allowed)=>ipcRenderer.invoke('diagnostics:choose',allowed), event:(kind,code)=>ipcRenderer.invoke('diagnostics:event',kind,code) },
 
   getAppVersion: (): Promise<string> => {
     return ipcRenderer.invoke('app:get-version');
