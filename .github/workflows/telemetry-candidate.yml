@@ -1,0 +1,93 @@
+name: CraftSphere candidate Windows installer
+on:
+  push:
+    branches: [telemetry-build-20261224]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/telemetry-build-20261224'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      ELECTRON_MIRROR: https://github.com/electron/electron/releases/download/
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Node dependency install
+        run: npm ci --no-audit --no-fund
+      - name: Build and verify frontend, backend, Electron
+        run: |
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test tests/telemetry-candidate.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build native core from source
+        run: |
+          rustup default stable
+          cargo build --locked --release --manifest-path packages/rust-core/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Stage Electron application
+        run: node scripts/stage-candidate.mjs
+      - name: Smoke-test packaged backend
+        shell: pwsh
+        run: |
+          $root = Join-Path $PWD 'release/CraftSphere-win32-x64'
+          $env:CRAFTSPHERE_DATA_DIR = Join-Path $env:RUNNER_TEMP 'craftsphere-test-data'
+          $env:CRAFTSPHERE_SERVER_DIR = Join-Path $env:CRAFTSPHERE_DATA_DIR 'server'
+          $env:PORT = '19831'
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          New-Item -ItemType Directory -Path $env:CRAFTSPHERE_SERVER_DIR -Force | Out-Null
+          $proc = Start-Process -FilePath (Join-Path $root 'CraftSphere.exe') -ArgumentList ('"' + (Join-Path $root 'resources/app/backend/dist/index.js') + '"') -WorkingDirectory $root -PassThru -WindowStyle Hidden
+          try {
+            $ok = $false
+            for ($i=0; $i -lt 30; $i++) {
+              try { $res = Invoke-WebRequest http://127.0.0.1:19831/api/health -TimeoutSec 2; if ($res.StatusCode -eq 200) { $ok=$true;break } } catch {}
+              Start-Sleep -Seconds 1
+            }
+            if (!$ok) { throw 'Packaged backend did not respond' }
+            $res = Invoke-WebRequest http://127.0.0.1:19831/
+            if ($res.StatusCode -ne 200 -or $res.Content -notmatch 'hdb-telemetry-client') { throw 'Packaged frontend not available' }
+          } finally {
+            if (!$proc.HasExited) { Stop-Process -Id $proc.Id }
+            Remove-Item Env:ELECTRON_RUN_AS_NODE
+          }
+      - name: Rust SFX installer from source
+        run: node scripts/build-installer.mjs
+      - name: Verify actual self-extracting installer and SHA256
+        shell: pwsh
+        run: |
+          $p = Resolve-Path 'release/CraftSphere-Setup-1.4.1.exe'
+          $stream = [System.IO.File]::OpenRead($p)
+          try {
+            if ($stream.Length -lt 10485760) { throw 'Installer unexpectedly small' }
+            $stream.Position = $stream.Length - 16
+            $tail = [byte[]]::new(16)
+            [void]$stream.Read($tail,0,16)
+            if ([Text.Encoding]::ASCII.GetString($tail,8,8) -ne 'CSFX1400') { throw 'Bad SFX footer' }
+            $len = [BitConverter]::ToUInt64($tail,0)
+            if ($len -le 0 -or $len -ge $stream.Length - 16) { throw 'Bad payload bounds' }
+            $stream.Position = $stream.Length - 16 - $len
+            $magic = [byte[]]::new(4)
+            [void]$stream.Read($magic,0,4)
+            if ($magic[0] -ne 80 -or $magic[1] -ne 75 -or $magic[2] -ne 3 -or $magic[3] -ne 4) { throw 'Invalid ZIP payload' }
+          } finally { $stream.Dispose() }
+          $hash = (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  CraftSphere-Setup-1.4.1.exe" | Set-Content release/SHA256SUMS.txt -Encoding ascii
+          Write-Host "Installer SHA256: $hash"
+      - name: Upload candidate artifact only (no publication)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CraftSphere-1.4.1-Windows-candidate
+          path: |
+            release/CraftSphere-Setup-1.4.1.exe
+            release/SHA256SUMS.txt
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
