@@ -153,10 +153,10 @@ fn register_uninstall(install_dir: &Path) {
     let exe = install_dir.join("CraftSphere.exe");
     let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\CraftSphere";
     let _ = Command::new("reg")
-        .args(["add", key, "/v", "DisplayName", "/t", "REG_SZ", "/d", "CraftSphere 1.4.0", "/f"])
+        .args(["add", key, "/v", "DisplayName", "/t", "REG_SZ", "/d", "CraftSphere 1.4.1", "/f"])
         .output();
     let _ = Command::new("reg")
-        .args(["add", key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", "1.4.0", "/f"])
+        .args(["add", key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", "1.4.1", "/f"])
         .output();
     let _ = Command::new("reg")
         .args(["add", key, "/v", "Publisher", "/t", "REG_SZ", "/d", "CraftSphere Team", "/f"])
@@ -270,7 +270,7 @@ fn perform_install(
 
     let app_exe = install_dir.join("CraftSphere.exe");
     if desktop_shortcut {
-        on_progress(0.95, "Desktop\\CraftSphere 1.4.0.lnk", "—");
+        on_progress(0.95, "Desktop\\CraftSphere 1.4.1.lnk", "—");
         let mut desktop_dirs: Vec<PathBuf> = Vec::new();
         if let Ok(out) = Command::new("powershell")
             .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", "[Environment]::GetFolderPath('Desktop')"])
@@ -382,7 +382,7 @@ fn main() {
     }).flatten();
 
     let window = WindowBuilder::new()
-        .with_title("CraftSphere 1.4.0 — Установщик")
+        .with_title("CraftSphere 1.4.1 — Установщик")
         .with_inner_size(LogicalSize::new(860.0, 578.0))
         .with_resizable(false)
         .with_decorations(false)

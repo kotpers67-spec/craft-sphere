@@ -88,7 +88,7 @@ for (const mod of allModules) {
 const appPkg = {
   name: 'craft-sphere',
   productName: 'CraftSphere',
-  version: '1.0.0',
+  version: '1.4.1',
   description: 'CraftSphere - Minecraft Server Studio & Multiplayer Manager',
   main: 'electron/dist/main.js',
   author: 'Google Antigravity Team',

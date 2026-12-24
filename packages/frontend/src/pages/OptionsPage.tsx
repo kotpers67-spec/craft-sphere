@@ -673,6 +673,7 @@ const IntegrationsSettingsCard: React.FC = () => {
 
       {/* Автообновление с GitHub */}
       <AppUpdateSettingsSection />
+        <div data-hdb-telemetry="" />
     </div>
   );
 };
@@ -687,7 +688,7 @@ const AppUpdateSettingsSection: React.FC = () => {
     currentVersion: string;
     latestVersion?: string;
     updateAvailable: boolean;
-    downloadUrl?: string;
+    token?: string;
     assetName?: string;
     message?: string;
   } | null>(null);
@@ -725,10 +726,10 @@ const AppUpdateSettingsSection: React.FC = () => {
   };
 
   const handleInstallUpdate = async () => {
-    if (!updateInfo?.downloadUrl) return;
+    if (!updateInfo?.token || !window.confirm('Установить проверенное обновление CraftSphere?')) return;
     setInstalling(true);
     try {
-      const res = await api.installAppUpdate(updateInfo.downloadUrl, updateInfo.assetName);
+      const res = await api.installAppUpdate(updateInfo.token);
       if (res.success) {
         toast.success('Обновление запущено', 'Установщик новой версии открыт');
       } else {
@@ -747,7 +748,7 @@ const AppUpdateSettingsSection: React.FC = () => {
             Обновления приложения (GitHub)
           </div>
           <div className="text-[11px] text-[var(--text-muted)]">
-            Текущая версия: v{updateInfo?.currentVersion || '1.4.0'} • Репозиторий: kotpers67-spec/craft-sphere
+            Текущая версия: v{updateInfo?.currentVersion || '1.4.1'} • Репозиторий: kotpers67-spec/craft-sphere
           </div>
         </div>
 
@@ -766,7 +767,7 @@ const AppUpdateSettingsSection: React.FC = () => {
             {checking ? 'Проверка...' : 'Проверить обновления'}
           </button>
 
-          {updateInfo?.updateAvailable && updateInfo.downloadUrl && (
+          {updateInfo?.updateAvailable && updateInfo.token && (
             <button
               type="button"
               onClick={handleInstallUpdate}

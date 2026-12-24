@@ -8,9 +8,310 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Neucha&family=Onest:wght@400;500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  </head>
+    <!-- Configure only a trusted HTTPS telemetry endpoint; leave blank to disable. -->
+  <meta name="hdb-telemetry-endpoint" content="">
+  <meta name="hdb-telemetry-origin" content="">
+  <style id="hdb-telemetry-native-style">
+.hdb-diag{--hdb-font:"Inter","Geist",system-ui,sans-serif;--hdb-title-font:"Inter","Geist",system-ui,sans-serif;--hdb-surface:var(--bg-card,#111114);--hdb-button:var(--bg-panel,#141418);--hdb-hover:var(--bg-card-hover,#18181b);--hdb-text:var(--text-primary,#fff);--hdb-muted:var(--text-secondary,rgba(255,255,255,.70));--hdb-border:var(--border-medium,#424249);--hdb-accent:var(--accent,#10b981);--hdb-shadow:0 12px 28px rgba(0,0,0,.26);--hdb-radius:12px;--hdb-button-radius:6px;--hdb-padding:16px;--hdb-title-size:17px;--hdb-title-weight:700;--hdb-title-track:-.015em;--hdb-summary-weight:700;--hdb-text-size:12px;--hdb-notice-width:420px;--hdb-button-weight:600;}
+.hdb-diag,.hdb-diag *{box-sizing:border-box}
+.hdb-diag{font-family:var(--hdb-font);color:var(--hdb-text);font-size:var(--hdb-text-size);line-height:1.5;text-align:left;overflow-wrap:anywhere;white-space:normal;min-width:0}
+.hdb-diag-notice{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));width:min(var(--hdb-notice-width),calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:auto;z-index:10000;padding:var(--hdb-padding);background:var(--hdb-surface);border:1px solid var(--hdb-border);border-radius:var(--hdb-radius);box-shadow:var(--hdb-shadow)}
+.hdb-diag-title{display:block;font-family:var(--hdb-title-font);font-weight:var(--hdb-title-weight);font-size:var(--hdb-title-size);letter-spacing:var(--hdb-title-track);line-height:1.2;color:var(--hdb-text);margin:0 0 10px;overflow-wrap:anywhere}
+.hdb-diag-copy{margin:8px 0 12px;color:var(--hdb-muted);white-space:normal;overflow-wrap:anywhere}
+.hdb-diag-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;width:100%;min-width:0}
+.hdb-diag-action{appearance:none;display:flex;align-items:center;justify-content:center;flex:1 1 132px;min-width:0;min-height:44px;padding:8px 12px;border:1px solid var(--hdb-border);border-radius:var(--hdb-button-radius);background:var(--hdb-button);color:var(--hdb-text);font-family:var(--hdb-font);font-weight:var(--hdb-button-weight);font-size:13px;line-height:1.4;cursor:pointer;text-align:center;white-space:normal;overflow-wrap:anywhere}
+.hdb-diag-action:hover{background:var(--hdb-hover);border-color:var(--hdb-accent)}
+.hdb-diag-action:focus-visible,.hdb-diag-summary:focus-visible,.hdb-diag-check:focus-visible + .hdb-diag-switch-ui{outline:2px solid var(--hdb-accent);outline-offset:3px}
+.hdb-diag-status{color:var(--hdb-muted);margin:6px 0 0;font-size:12px;white-space:normal}
+.hdb-diag-status:empty{display:none}
+.hdb-diag-prefs{max-width:100%;min-width:0;margin:12px 0;padding:12px 14px;border:1px solid var(--hdb-border);border-radius:var(--hdb-radius);background:var(--hdb-surface);color:var(--hdb-text)}
+.hdb-diag-summary{cursor:pointer;font-weight:var(--hdb-summary-weight);font-size:13px;white-space:normal;color:var(--hdb-text);overflow-wrap:anywhere}
+.hdb-diag{--hdb-switch-w:44px;--hdb-switch-h:24px;--hdb-switch-thumb:20px;--hdb-switch-inset:1px;--hdb-switch-travel:20px;--hdb-switch-off:#52525b;--hdb-switch-on:var(--accent,#10b981);--hdb-switch-thumb-off:#fff;--hdb-switch-thumb-on:#fff;--hdb-switch-track-shadow:none;--hdb-switch-thumb-shadow:0 1px 2px rgba(0,0,0,.22);--hdb-switch-active-shadow:none;}
+.hdb-diag-choice{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;cursor:pointer;white-space:normal;color:var(--hdb-text);line-height:1.5}
+.hdb-diag-choice-copy{min-width:0;flex:1;overflow-wrap:anywhere}
+.hdb-diag-switch{display:inline-block;position:relative;flex:none;width:var(--hdb-switch-w);height:var(--hdb-switch-h)}
+.hdb-diag-check{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.hdb-diag-switch-ui{position:absolute;inset:0;pointer-events:none;border:1px solid var(--hdb-border);border-radius:9999px;background:var(--hdb-switch-off);box-shadow:var(--hdb-switch-track-shadow);transition:background-color .2s ease,border-color .2s ease,box-shadow .2s ease}
+.hdb-diag-switch-ui::after{content:"";position:absolute;left:var(--hdb-switch-inset);top:50%;width:var(--hdb-switch-thumb);height:var(--hdb-switch-thumb);border-radius:9999px;background:var(--hdb-switch-thumb-off);box-shadow:var(--hdb-switch-thumb-shadow);transform:translate(0,-50%);transition:transform .2s cubic-bezier(.16,1,.3,1),background-color .2s ease}
+.hdb-diag-check:checked + .hdb-diag-switch-ui{background:var(--hdb-switch-on);border-color:var(--hdb-switch-on);box-shadow:var(--hdb-switch-active-shadow)}
+.hdb-diag-check:checked + .hdb-diag-switch-ui::after{transform:translate(var(--hdb-switch-travel),-50%);background:var(--hdb-switch-thumb-on)}
+.hdb-diag-check:disabled + .hdb-diag-switch-ui{opacity:.55}
+.hdb-diag-choice:has(.hdb-diag-check:disabled),.hdb-diag-check:disabled{cursor:not-allowed}
+@media(prefers-reduced-motion:reduce){.hdb-diag-switch-ui,.hdb-diag-switch-ui::after{transition:none}}
+.hdb-diag-note{margin:8px 0 0;color:var(--hdb-muted);white-space:normal;overflow-wrap:anywhere}
+@media(max-width:480px){.hdb-diag-notice{left:12px;right:12px;width:auto;max-width:none;padding:14px}.hdb-diag-action{flex:1 1 132px}}
+.hdb-diag-title{border-bottom:1px solid var(--border-subtle,var(--hdb-border));padding-bottom:8px} .hdb-diag-prefs{background:var(--bg-panel,var(--hdb-surface));padding:12px;border-radius:8px;margin:10px 0} .hdb-diag-summary{font-size:12px}
+  </style>
+</head>
   <body class="antialiased selection:bg-blue-500/30 selection:text-blue-200">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-  </body>
+    <script id="hdb-telemetry-client" data-project="craft-sphere" data-version="1.4.1">
+(function () {
+  'use strict';
+  const config = document.currentScript;
+  const project = config && config.dataset.project;
+  const version = config && config.dataset.version;
+  const endpointMeta = document.querySelector('meta[name="hdb-telemetry-endpoint"]');
+  const raw = endpointMeta ? endpointMeta.content.trim() : '';
+  const originMeta = document.querySelector('meta[name="hdb-telemetry-origin"]');
+  const allowedOrigin = originMeta ? originMeta.content.trim() : '';
+  const loopback = (hostname) => ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+  function validatedEndpoint(value) {
+    if (!value) return null;
+    try {
+      const url = new URL(value);
+      if (url.pathname !== '/v1/events' || url.search || url.hash || url.username || url.password) return null;
+      const isTest = loopback(location.hostname) && loopback(url.hostname) &&
+        ['http:', 'https:'].includes(location.protocol) && ['http:', 'https:'].includes(url.protocol);
+      // Do not POST from unverified, copied, file://, or Google Apps Script origins.
+      const site = allowedOrigin ? new URL(allowedOrigin) : null;
+      const isProduction = url.protocol === 'https:' && !loopback(url.hostname) &&
+        site && site.protocol === 'https:' && !loopback(site.hostname) &&
+        site.origin === allowedOrigin && location.origin === allowedOrigin;
+      return isTest || isProduction ? url.href : null;
+    } catch { return null; }
+  }
+  const endpoint = validatedEndpoint(raw);
+  if (!project || !/^[a-z0-9-]+$/.test(project) || !version ||
+      !/^\d+(?:\.\d+)*(?:-[a-zA-Z0-9.-]+)?$/.test(version) || version.length > 40) return;
+  const key = 'hdb-telemetry-consent-v1:' + project;
+  const rateKey = 'hdb-telemetry-rate-v1:' + project;
+  const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const supports = !!(endpoint && globalThis.crypto && typeof crypto.randomUUID === 'function' &&
+    typeof fetch === 'function' && typeof AbortController === 'function');
+  function preference() {
+    if (!supports) return null;
+    try {
+      const record = JSON.parse(localStorage.getItem(key) || 'null');
+      if (!record || record.endpoint !== endpoint || record.origin !== location.origin) return null;
+      if (record.allowed === false && !Object.prototype.hasOwnProperty.call(record,'id')) return record;
+      if (record.allowed === true && typeof record.id === 'string' && uuidV4.test(record.id)) return record;
+      return null;
+    } catch { return null; }
+  }
+  function consent() {
+    const record = preference();
+    return record && record.allowed === true ? record : null;
+  }
+  let suppress = false, currentId = null, heartbeat = null, inFlight = null, banner = null;
+  let bannerStatus = null;
+  const minInterval = {startup:3600000, heartbeat:21600000, error:600000};
+  function claimRateSlot(record, event) {
+    // Shared localStorage guard is best-effort across tabs, not an identifier sent to the server.
+    // Separate key cannot restore a revoked consent even if writes race.
+    try {
+      const now = Date.now();
+      let rate;
+      try { rate = JSON.parse(localStorage.getItem(rateKey) || 'null'); } catch {}
+      if (!rate || rate.id !== record.id) rate={id:record.id};
+      const last = rate[event];
+      if (typeof last === 'number' && now-last < minInterval[event]) return false;
+      rate[event] = now;
+      localStorage.setItem(rateKey,JSON.stringify(rate));
+      const latest=activeConsent();
+      if (!latest || latest.id !== record.id) return false;
+      return true;
+    } catch { return false; }
+  }
+  function activeConsent() { return suppress ? null : consent(); }
+  function stop() {
+    currentId = null;
+    if (heartbeat !== null) clearInterval(heartbeat);
+    heartbeat = null;
+    if (inFlight) { const pending=inFlight; inFlight=null; pending.abort(); }
+  }
+  function send(event, code) {
+    const record = activeConsent();
+    if (!record || record.id !== currentId || inFlight || document.visibilityState === 'hidden') return;
+    if (!['startup','heartbeat','error'].includes(event)) return;
+    const payload={ project, version, install_id:record.id, event, consent:true, os:'web' };
+    if (event === 'error') {
+      if (code !== 'UNHANDLED_EXCEPTION') return;
+      payload.error_code = code;
+    }
+    if (!claimRateSlot(record,event)) return;
+    const controller = new AbortController();
+    inFlight = controller;
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    // No headers with identity, no credentials, no referrer, no full errors, no retry queue.
+    try {
+      Promise.resolve(fetch(endpoint, {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload),
+        credentials:'omit', referrerPolicy:'no-referrer', cache:'no-store',
+        redirect:'error', mode:'cors', signal:controller.signal
+      })).catch(() => {}).finally(() => {
+        clearTimeout(timeout);
+        if (inFlight === controller) inFlight = null;
+      });
+    } catch {
+      clearTimeout(timeout);
+      if (inFlight === controller) inFlight = null;
+    }
+  }
+  function updateControls() {
+    const record = activeConsent();
+    for (const control of document.querySelectorAll('[data-hdb-telemetry-toggle]')) {
+      control.checked = !!record;
+      control.setAttribute('aria-checked', String(control.checked));
+      control.disabled = !supports && !record;
+    }
+  }
+  function sync() {
+    const record = activeConsent();
+    if (!record) { stop(); updateControls(); updateBanner(); return; }
+    if (record.id !== currentId) {
+      stop();
+      currentId = record.id;
+      send('startup');
+      heartbeat = setInterval(() => send('heartbeat'), 21600000);
+    }
+    updateControls();
+    updateBanner();
+  }
+  function choose(enabled) {
+    if (!supports) { updateControls(); updateBanner(); return; }
+    if (!enabled) {
+      suppress = true;
+      stop();
+      // Persist a decline without an installation ID, so a refusal is never repeatedly prompted.
+      try { localStorage.setItem(key, JSON.stringify({allowed:false, endpoint, origin:location.origin})); }
+      catch { try { localStorage.removeItem(key); } catch {} }
+      try { localStorage.removeItem(rateKey); } catch {}
+      updateControls();
+      updateBanner();
+      return;
+    }
+    try {
+      const id = crypto.randomUUID();
+      if (!uuidV4.test(id)) throw new Error('uuid');
+      localStorage.setItem(key, JSON.stringify({allowed:true, endpoint, origin:location.origin, id}));
+      suppress = false;
+    } catch {
+      suppress = true;
+      stop();
+      updateControls();
+      if (bannerStatus) {
+        const en=(document.documentElement.lang || '').toLowerCase().startsWith('en');
+        bannerStatus.textContent=en?'Could not save your choice. Diagnostics remain off.':'Не удалось сохранить выбор. Диагностика отключена.';
+      }
+      return;
+    }
+    sync();
+  }
+  // First-visit notice does not block the site, no choice is preselected and both buttons are equal.
+  function updateBanner() {
+    if (!supports || suppress || preference()) {
+      if (banner) { banner.remove(); banner=null; bannerStatus=null; }
+      return;
+    }
+    if (banner || !document.body) return;
+    const en=(document.documentElement.lang || '').toLowerCase().startsWith('en');
+    const box=document.createElement('section');
+    box.setAttribute('data-hdb-telemetry-notice','');
+    box.setAttribute('role','region');
+    box.setAttribute('aria-label',en?'Optional diagnostics':'Добровольная диагностика');
+    box.className='hdb-diag hdb-diag-notice';
+    const title=document.createElement('strong');
+    title.textContent=en?'Help improve the project?':'Помочь улучшить проект?';
+    title.className='hdb-diag-title';
+    const p=document.createElement('p');
+    p.className='hdb-diag-copy';
+    p.textContent=en ? 'Optional diagnostics send project and version, a random browser-install ID, launch/activity and a fixed error category. The network IP is used separately only to prevent misuse. No account data, content, full error text, device fingerprints or URLs. After allowing, activity is sent automatically at most every six hours. Change your choice anytime in Diagnostics.' : 'Добровольная диагностика отправляет проект, версию, случайный ID установки, запуск/активность и фиксированную категорию ошибки. Сетевой IP используется отдельно только для защиты от злоупотреблений. Учётные данные, содержимое, тексты ошибок, отпечатки устройства и URL не отправляются. После согласия активность отправляется автоматически не чаще раза в шесть часов. Выбор можно изменить в разделе «Диагностика».';
+    const row=document.createElement('div');
+    row.className='hdb-diag-actions';
+    const allow=document.createElement('button');
+    allow.type='button';
+    allow.setAttribute('data-hdb-telemetry-allow','');
+    allow.textContent=en?'Allow diagnostics':'Разрешить диагностику';
+    allow.className='hdb-diag-action';
+    allow.addEventListener('click',evt=>{if(evt.isTrusted)choose(true);});
+    const deny=document.createElement('button');
+    deny.type='button';
+    deny.setAttribute('data-hdb-telemetry-deny','');
+    deny.textContent=en?'No, thanks':'Нет, спасибо';
+    deny.className='hdb-diag-action';
+    deny.addEventListener('click',evt=>{if(evt.isTrusted)choose(false);});
+    const status=document.createElement('p');
+    status.setAttribute('role','status');
+    status.className='hdb-diag-status';
+    row.append(allow,deny);
+    box.append(title,p,row,status);
+    bannerStatus=status;
+    banner=box;
+    document.body.append(box);
+  }
+  function mount(node) {
+    if (node.dataset.hdbTelemetryMounted === '1') return;
+    node.dataset.hdbTelemetryMounted = '1';
+    const en = (document.documentElement.lang || '').toLowerCase().startsWith('en');
+    const details=document.createElement('details');
+    details.className='hdb-diag hdb-diag-prefs';
+    const title=document.createElement('summary');
+    title.textContent=en?'Optional diagnostics':'Диагностика (необязательно)';
+    title.className='hdb-diag-summary';
+    const p=document.createElement('p');
+    p.className='hdb-diag-copy';
+    p.textContent=en ? 'Optional diagnostics send project and version, random browser-install ID, launch/heartbeat and a fixed error category. The server uses network IP only to prevent misuse, separately from statistics. No account data, content, full errors, device fingerprints or URLs. Heartbeat at most every six hours per installation. Opt out here at any time.' : 'Добровольная диагностика отправляет проект, версию, случайный ID установки в браузере, запуск/активность и фиксированную категорию ошибки. Сервер использует сетевой IP только для защиты от злоупотреблений, отдельно от статистики. Учётные данные, содержимое, тексты ошибок, отпечатки устройства и URL не отправляются. Активность отправляется не чаще раза в шесть часов на установку. Отключить отправку можно здесь в любой момент.';
+    const label=document.createElement('label');
+    label.className='hdb-diag-choice';
+    const input=document.createElement('input');
+    input.type='checkbox';
+    input.setAttribute('role','switch');
+    input.setAttribute('aria-checked','false');
+    input.setAttribute('data-hdb-telemetry-toggle','');
+    input.className='hdb-diag-check';
+    input.addEventListener('change', (evt) => {
+      if (evt.isTrusted) choose(input.checked); else updateControls();
+    });
+    const text=document.createElement('span');
+    text.className='hdb-diag-choice-copy';
+    text.textContent=en?'I agree to send diagnostics':'Согласен отправлять диагностику';
+    const switchBox=document.createElement('span');
+    switchBox.className='hdb-diag-switch';
+    const switchTrack=document.createElement('span');
+    switchTrack.className='hdb-diag-switch-ui';
+    switchTrack.setAttribute('aria-hidden','true');
+    switchBox.append(input,switchTrack);
+    label.append(text,switchBox);
+    details.append(title,p,label);
+    if (!supports) {
+      const note=document.createElement('p');
+      note.className='hdb-diag-note';
+      note.textContent=en?'Diagnostics server is not configured or available for this origin. Nothing is sent.':'Сервер диагностики не настроен или недоступен для этого адреса. Данные не отправляются.';
+      details.append(note);
+    }
+    node.append(details);
+  }
+  function mountNew(root) {
+    if (!root || root.nodeType !== 1) return;
+    if (root.matches('[data-hdb-telemetry]')) mount(root);
+    for (const node of root.querySelectorAll('[data-hdb-telemetry]')) mount(node);
+  }
+  for (const node of document.querySelectorAll('[data-hdb-telemetry]')) mount(node);
+  if (typeof MutationObserver === 'function' && document.body) {
+    new MutationObserver((mutations) => {
+      let hasNew = false;
+      for (const mutation of mutations) {
+        for (const node of mutation.addedNodes) {
+          if (node.nodeType === 1 && (node.matches('[data-hdb-telemetry]') || node.querySelector('[data-hdb-telemetry]'))) {
+            mountNew(node); hasNew = true;
+          }
+        }
+      }
+      if (hasNew) updateControls();
+    }).observe(document.body,{childList:true,subtree:true});
+  }
+  addEventListener('storage', (event) => {
+    if (event.key === key || event.key === null) { suppress=false; sync(); }
+  });
+  // Category only. Never copy exception objects, error messages, filenames, URLs, stack or rejection reasons.
+  addEventListener('error', () => send('error','UNHANDLED_EXCEPTION'));
+  addEventListener('unhandledrejection', () => send('error','UNHANDLED_EXCEPTION'));
+  addEventListener('pagehide', stop);
+  addEventListener('pageshow', () => sync());
+  sync();
+})();
+  </script>
+</body>
 </html>

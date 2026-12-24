@@ -522,7 +522,7 @@ export const api = {
     updateAvailable: boolean;
     autoUpdate: boolean;
     releaseUrl?: string;
-    downloadUrl?: string;
+    token?: string;
     assetName?: string;
     message?: string;
   }> {
@@ -530,16 +530,16 @@ export const api = {
       const res = await fetch(`${API_BASE}/app/update/check`);
       return await res.json();
     } catch {
-      return { success: false, currentVersion: '1.4.0', updateAvailable: false, autoUpdate: true, message: 'Ошибка сети' };
+      return { success: false, currentVersion: '1.4.1', updateAvailable: false, autoUpdate: true, message: 'Ошибка сети' };
     }
   },
 
-  async installAppUpdate(downloadUrl: string, assetName?: string): Promise<{ success: boolean; message?: string }> {
+  async installAppUpdate(token: string): Promise<{ success: boolean; message?: string }> {
     try {
       const res = await fetch(`${API_BASE}/app/update/install`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ downloadUrl, assetName }),
+        body: JSON.stringify({ token, confirmed: true }),
       });
       return await res.json();
     } catch {

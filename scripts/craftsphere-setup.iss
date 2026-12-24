@@ -2,7 +2,7 @@
 ; Design based on craftsphere-installer-v2.html (860x560, #111110 / #0D0D0C / #E57231 Ember)
 
 #define MyAppName "CraftSphere"
-#define MyAppVersion "1.4.0"
+#define MyAppVersion "1.4.1"
 #define MyAppPublisher "CraftSphere Team"
 #define MyAppURL "https://github.com/craftsphere/craft-sphere"
 #define MyAppExeName "CraftSphere.exe"
@@ -21,7 +21,7 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir={#RootDir}\release
-OutputBaseFilename=CraftSphere-Setup-1.4.0
+OutputBaseFilename=CraftSphere-Setup-1.4.1
 SetupIconFile={#RootDir}\assets\icon.ico
 Compression=lzma2/fast
 SolidCompression=no
@@ -224,7 +224,7 @@ var
 begin
   { Окно 860x560 в стиле craftsphere-installer-v2.html с нативным перетаскиванием }
   WizardForm.BorderStyle := bsSingle;
-  WizardForm.Caption := 'CraftSphere Setup — v1.4.0';
+  WizardForm.Caption := 'CraftSphere Setup — v1.4.1';
   WizardForm.ClientWidth := 860;
   WizardForm.ClientHeight := 560;
   WizardForm.Color := COL_WIN_BG;
@@ -286,7 +286,7 @@ begin
   TopSubLbl.Font.Name := 'Consolas';
   TopSubLbl.Font.Size := 9;
   TopSubLbl.Font.Color := COL_TEXT_MUT;
-  TopSubLbl.Caption := '/  v1.4.0-stable • win-x64';
+  TopSubLbl.Caption := '/  v1.4.1-stable • win-x64';
 
   { Левый сайдбар (226px) }
   SideBarPanel := TPanel.Create(WizardForm);
@@ -326,7 +326,7 @@ begin
   SideVerLbl.Font.Name := 'Consolas';
   SideVerLbl.Font.Size := 8;
   SideVerLbl.Font.Color := COL_EMBER;
-  SideVerLbl.Caption := 'v1.4.0  •  x64';
+  SideVerLbl.Caption := 'v1.4.1  •  x64';
 
   { Степпер в сайдбаре }
   CreateStepperItem(1, 96,  'Обзор',      'Возможности и сборка');

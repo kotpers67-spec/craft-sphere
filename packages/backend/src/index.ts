@@ -683,98 +683,39 @@ app.post('/api/settings', async (req) => {
   return { success: true, settings: merged };
 });
 
-const APP_VERSION = '1.4.0';
-const GITHUB_UPDATE_REPO = 'kotpers67-spec/craft-sphere';
-
-function compareVersions(a: string, b: string): number {
-  const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-  const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const va = pa[i] || 0;
-    const vb = pb[i] || 0;
-    if (va > vb) return 1;
-    if (va < vb) return -1;
-  }
-  return 0;
-}
+import { APP_VERSION, UPDATE_REPO, compareVersions, inspectLatest, issueToken, consumeToken, downloadVerified } from './trusted-update.js';
 
 app.get('/api/app/update/check', async () => {
-  const settings = readAppSettings();
-  const autoUpdate = settings.autoUpdate !== false;
+  const autoUpdate = readAppSettings().autoUpdate !== false;
   try {
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_UPDATE_REPO}/releases/latest`, {
-      headers: {
-        'User-Agent': `CraftSphere/${APP_VERSION}`,
-        Accept: 'application/vnd.github+json',
-      },
-    });
-    if (!res.ok) {
-      return {
-        success: false,
-        currentVersion: APP_VERSION,
-        autoUpdate,
-        updateAvailable: false,
-        message: `Не удалось проверить обновления (HTTP ${res.status}).`,
-      };
-    }
-    const data = (await res.json()) as {
-      tag_name?: string;
-      html_url?: string;
-      body?: string;
-      assets?: Array<{ name: string; browser_download_url: string }>;
-    };
-    const latestVersion = (data.tag_name || APP_VERSION).replace(/^v/i, '');
-    const updateAvailable = compareVersions(latestVersion, APP_VERSION) > 0;
-    const exeAsset =
-      data.assets?.find((a) => /CraftSphere-Setup-.*\.exe$/i.test(a.name)) ||
-      data.assets?.find((a) => /\.exe$/i.test(a.name));
-
+    const {version, asset}=await inspectLatest();
+    const newer=compareVersions(version,APP_VERSION)>0;
+    const updateAvailable=newer && !!asset;
     return {
-      success: true,
-      currentVersion: APP_VERSION,
-      latestVersion,
-      updateAvailable,
-      autoUpdate,
-      releaseUrl: data.html_url || `https://github.com/${GITHUB_UPDATE_REPO}/releases`,
-      downloadUrl: exeAsset?.browser_download_url || '',
-      assetName: exeAsset?.name || `CraftSphere-Setup-${latestVersion}.exe`,
-      releaseNotes: data.body || '',
+      success: !newer || !!asset, currentVersion:APP_VERSION, latestVersion:version,
+      updateAvailable, autoUpdate, releaseUrl:'https://github.com/'+UPDATE_REPO+'/releases',
+      assetName:asset?.name, token:updateAvailable && asset ? issueToken(asset) : undefined,
+      message:newer && !asset?'Official installer SHA-256 is missing or metadata is invalid.':undefined,
     };
-  } catch (err: any) {
-    return {
-      success: false,
-      currentVersion: APP_VERSION,
-      autoUpdate,
-      updateAvailable: false,
-      message: err?.message || 'Ошибка сети при проверке обновлений.',
-    };
+  } catch {
+    return {success:false,currentVersion:APP_VERSION,autoUpdate,updateAvailable:false,message:'Could not verify official GitHub release.'};
   }
 });
 
-app.post('/api/app/update/install', async (req, reply) => {
-  const body = (req.body as { downloadUrl?: string; assetName?: string }) || {};
-  if (!body.downloadUrl || !body.downloadUrl.startsWith('https://')) {
-    return reply.status(400).send({ success: false, message: 'Некорректная ссылка на обновление.' });
-  }
+app.post('/api/app/update/install', async (req,reply) => {
+  const asset=consumeToken(req.body);
+  if(!asset)return reply.status(400).send({success:false,message:'Confirm the verified update in settings and check again.'});
   try {
-    const res = await fetch(body.downloadUrl, {
-      headers: { 'User-Agent': `CraftSphere/${APP_VERSION}` },
-    });
-    if (!res.ok) {
-      return reply.status(502).send({ success: false, message: `Ошибка скачивания (HTTP ${res.status}).` });
-    }
-    const { default: os } = await import('node:os');
-    const safeName = path.basename(body.assetName || 'CraftSphere-Setup-update.exe').replace(/[^a-zA-Z0-9._-]/g, '_');
-    const outPath = path.join(os.tmpdir(), safeName);
-    const arrBuf = await res.arrayBuffer();
-    fs.writeFileSync(outPath, Buffer.from(arrBuf));
-
-    const { spawn } = await import('node:child_process');
-    const child = spawn(outPath, [], { detached: true, stdio: 'ignore' });
+    const latest=await inspectLatest();
+    if(compareVersions(latest.version,APP_VERSION)<=0 || !latest.asset || latest.asset.url!==asset.url || latest.asset.digest!==asset.digest || latest.asset.size!==asset.size) throw Error('Release changed');
+    const installerPath=await downloadVerified(asset);
+    const {spawn}=await import('node:child_process');
+    const child=spawn(installerPath,[],{detached:true,stdio:'ignore',shell:false});
+    await new Promise<void>((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});
     child.unref();
-    return { success: true, installerPath: outPath, message: 'Установщик обновления запущен.' };
-  } catch (err: any) {
-    return reply.status(500).send({ success: false, message: err?.message || 'Не удалось установить обновление.' });
+    return {success:true,installerPath,message:'Verified installer started.'};
+  } catch {
+    return reply.status(502).send({success:false,message:'Official installer verification or launch failed.'});
   }
 });
 

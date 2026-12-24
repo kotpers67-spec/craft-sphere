@@ -237,7 +237,7 @@ function main() {
   const psCmd = `Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory('${releaseSrc.replace(/'/g, "''")}', '${payloadZip.replace(/'/g, "''")}', [System.IO.Compression.CompressionLevel]::Fastest, $false)`;
   execSync(`powershell -NoProfile -Command "${psCmd}"`, { stdio: 'inherit' });
 
-  const outSetup = path.join(root, 'release', 'CraftSphere-Setup-1.4.0.exe');
+  const outSetup = path.join(root, 'release', 'CraftSphere-Setup-1.4.1.exe');
   const stubBuf = fs.readFileSync(stubExe);
   const zipBuf = fs.readFileSync(payloadZip);
   const lenBuf = Buffer.alloc(8);

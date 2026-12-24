@@ -30,6 +30,6 @@ for (const target of targets) {
 console.log('SUCCESS: All release and dist-app assets synced.');
 
 if (process.env.SKIP_INSTALLER !== '1') {
-  console.log('Building CraftSphere-Setup-1.4.0.exe...');
+  console.log('Building CraftSphere-Setup-1.4.1.exe...');
   execSync('node scripts/build-installer.mjs', { cwd: root, stdio: 'inherit' });
 }

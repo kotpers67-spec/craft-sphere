@@ -1,6 +1,6 @@
 {
   "name": "craft-sphere",
-  "version": "1.0.0",
+  "version": "1.4.1",
   "private": true,
   "description": "CraftSphere - Modern Minecraft Server Platform (Aternos clone with Friend Tunnels & Mod Manager)",
   "workspaces": [

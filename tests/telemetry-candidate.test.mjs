@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import * as update from '../packages/backend/src/trusted-update.ts';
+const bytes=Buffer.from('fixture (not EXE)');
+const name='CraftSphere-Setup-1.4.2.exe',url='https://github.com/kotpers67-spec/craft-sphere/releases/download/v1.4.2/'+name,digest='sha256:'+crypto.createHash('sha256').update(bytes).digest('hex');
+const asset={name,browser_download_url:url,digest,size:bytes.length}, release={tag_name:'v1.4.2',assets:[asset]};
+test('exact official release only',()=>{assert.equal(update.trustedAsset(release).asset.url,url);for(const wrong of [{...asset,browser_download_url:'https://example.invalid/'+name},{...asset,browser_download_url:url.replace('kotpers67-spec','other')},{...asset,browser_download_url:url.replace('v1.4.2','v2.0.0')},{...asset,name:'other.exe'},{...asset,digest:null},{...asset,size:-1}])assert.equal(update.trustedAsset({...release,assets:[wrong]}).asset,null);assert.throws(()=>update.trustedAsset({...release,prerelease:true}));});
+test('confirmation and single use token',()=>{let token=update.issueToken(update.trustedAsset(release).asset);assert.equal(update.consumeToken({token,confirmed:false}),null);assert.ok(update.consumeToken({token,confirmed:true}));assert.equal(update.consumeToken({token,confirmed:true}),null);assert.equal(update.consumeToken({downloadUrl:url,confirmed:true}),null);});
+test('no external redirect or invalid digest/size',async()=>{const a=update.trustedAsset(release).asset;await assert.rejects(update.downloadVerified(a,async()=>new Response(null,{status:302,headers:{location:'https://example.invalid/test'}})),/Untrusted/);await assert.rejects(update.downloadVerified({...a,digest:'0'.repeat(64)},async()=>new Response(bytes)),/SHA-256/);await assert.rejects(update.downloadVerified({...a,size:1},async()=>new Response(bytes)),/size/);let i=0;const p=await update.downloadVerified(a,async()=>++i===1?new Response(null,{status:302,headers:{location:'https://release-assets.githubusercontent.com/fixture'}}):new Response(bytes));assert.deepEqual(fs.readFileSync(p),bytes);fs.unlinkSync(p);fs.rmdirSync(path.dirname(p));});
+test('no configured telemetry endpoint in native file-origin source',()=>{const h=fs.readFileSync(new URL('../packages/frontend/index.html',import.meta.url),'utf8');const tag=h.match(/<script id="hdb-telemetry-client"[^>]+>/)?.[0];assert.ok(tag?.includes('data-version="1.4.1"'));assert.ok(!tag.includes('data-endpoint'));assert.ok(!tag.includes('data-origin'));assert.ok(h.includes('data-hdb-telemetry'));});
