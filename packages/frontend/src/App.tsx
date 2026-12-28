@@ -1,33 +1,68 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, Suspense, lazy } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sidebar, type NavTab } from './components/Sidebar';
 import { Header } from './components/Header';
 import { ToastProvider, useToast } from './components/Toast';
 import { ThemeProvider } from './context/ThemeContext';
 import { OverviewPage } from './pages/OverviewPage';
-import { ConsolePage } from './pages/ConsolePage';
-import { FriendsTunnelPage } from './pages/FriendsTunnelPage';
-import { ModsPluginsPage } from './pages/ModsPluginsPage';
-import { BotsPage } from './pages/BotsPage';
-import { SoftwarePage } from './pages/SoftwarePage';
-import { OptionsPage } from './pages/OptionsPage';
-import { PlayersPage } from './pages/PlayersPage';
-import { FilesPage } from './pages/FilesPage';
-import { WorldsBackupsPage } from './pages/WorldsBackupsPage';
-import { ImportServerModal } from './components/ImportServerModal';
-import { JoinRoomModal } from './components/JoinRoomModal';
 import { CommandPalette } from './components/CommandPalette';
-import { QuickSetupWizard } from './components/QuickSetupWizard';
-import { WelcomeOnboardingModal } from './components/WelcomeOnboardingModal';
 import { PresetEffectsOverlay } from './components/PresetEffectsOverlay';
 import { api } from './services/api';
 import { friendsService } from './services/friendsService';
 import { copyToClipboard } from './utils/clipboard';
 import type { ServerFullState, ServerSoftwareType, ServerProfile } from '@craft-sphere/shared';
 
+const ConsolePage = lazy(() =>
+  import('./pages/ConsolePage').then((m) => ({ default: m.ConsolePage }))
+);
+const FriendsTunnelPage = lazy(() =>
+  import('./pages/FriendsTunnelPage').then((m) => ({ default: m.FriendsTunnelPage }))
+);
+const ModsPluginsPage = lazy(() =>
+  import('./pages/ModsPluginsPage').then((m) => ({ default: m.ModsPluginsPage }))
+);
+const BotsPage = lazy(() =>
+  import('./pages/BotsPage').then((m) => ({ default: m.BotsPage }))
+);
+const SoftwarePage = lazy(() =>
+  import('./pages/SoftwarePage').then((m) => ({ default: m.SoftwarePage }))
+);
+const OptionsPage = lazy(() =>
+  import('./pages/OptionsPage').then((m) => ({ default: m.OptionsPage }))
+);
+const PlayersPage = lazy(() =>
+  import('./pages/PlayersPage').then((m) => ({ default: m.PlayersPage }))
+);
+const FilesPage = lazy(() =>
+  import('./pages/FilesPage').then((m) => ({ default: m.FilesPage }))
+);
+const WorldsBackupsPage = lazy(() =>
+  import('./pages/WorldsBackupsPage').then((m) => ({ default: m.WorldsBackupsPage }))
+);
+const ImportServerModal = lazy(() =>
+  import('./components/ImportServerModal').then((m) => ({ default: m.ImportServerModal }))
+);
+const JoinRoomModal = lazy(() =>
+  import('./components/JoinRoomModal').then((m) => ({ default: m.JoinRoomModal }))
+);
+const QuickSetupWizard = lazy(() =>
+  import('./components/QuickSetupWizard').then((m) => ({ default: m.QuickSetupWizard }))
+);
+const WelcomeOnboardingModal = lazy(() =>
+  import('./components/WelcomeOnboardingModal').then((m) => ({ default: m.WelcomeOnboardingModal }))
+);
+
+const PageFallback: React.FC = () => (
+  <div className="swiss-card p-8 flex items-center justify-center text-xs font-mono text-[var(--text-muted)]">
+    Загрузка раздела…
+  </div>
+);
+
 const AppContent: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<NavTab>('overview');
   const [state, setState] = useState<ServerFullState | null>(null);
+  const [recentLogs, setRecentLogs] = useState<string[]>([]);
+  const [discordWebhookUrl, setDiscordWebhookUrl] = useState<string>('');
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isJoinRoomOpen, setIsJoinRoomOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
@@ -58,14 +93,54 @@ const AppContent: React.FC = () => {
     return localStorage.getItem('craftsphere_current_server_id') || 'srv-1';
   });
 
+  // Load initial settings & servers after warming auth token
   useEffect(() => {
-    api.getServers().then((backendServers) => {
-      if (backendServers && backendServers.length > 0) {
+    let active = true;
+    api.getAuthToken().finally(() => {
+      if (!active) return;
+      api.getServers().then((backendServers) => {
+        if (!active || !backendServers || backendServers.length === 0) return;
         setServers(backendServers);
         const cur = backendServers.find((s: any) => s.isCurrent) || backendServers[0];
         if (cur?.id) setCurrentServerId(cur.id);
+      }).catch(() => {});
+      api.getAppSettings().then((settings) => {
+        if (!active) return;
+        if (typeof settings?.discordWebhookUrl === 'string') {
+          setDiscordWebhookUrl(settings.discordWebhookUrl);
+        }
+      }).catch(() => {});
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Shared authenticated WS listener for live Overview logs, status, and metrics
+  useEffect(() => {
+    const unsub = api.subscribeWsEvents((payload: any) => {
+      if (payload?.type === 'log' && typeof payload.message === 'string') {
+        setRecentLogs((prev) => [...prev.slice(-29), payload.message]);
+      } else if (payload?.type === 'status' && typeof payload.status === 'string') {
+        setState((prev) => (prev ? { ...prev, status: payload.status } : prev));
+      } else if (payload?.type === 'metrics' && payload.data) {
+        setState((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: payload.status || prev.status,
+                playerCount:
+                  typeof payload.playerCount === 'number' ? payload.playerCount : prev.playerCount,
+                metrics: {
+                  ...prev.metrics,
+                  ...payload.data,
+                },
+              }
+            : prev
+        );
       }
     });
+    return unsub;
   }, []);
 
   const updateToast = useToast();
@@ -193,15 +268,23 @@ const AppContent: React.FC = () => {
       }
     };
 
-    const electronAPI = (window as any).craftSphere || (window as any).electronAPI;
+    const electronAPI = window.craftSphere || window.electronAPI;
+    const unsub = electronAPI?.onDeepLinkNavigate ? electronAPI.onDeepLinkNavigate(handleDeepLink) : undefined;
+    if (electronAPI?.notifyRendererReady) {
+      Promise.resolve(electronAPI.notifyRendererReady()).catch(() => {});
+    }
     if (electronAPI?.getPendingDeepLink) {
       electronAPI.getPendingDeepLink().then(handleDeepLink).catch(() => {});
     }
-    const unsub = electronAPI?.onDeepLinkNavigate ? electronAPI.onDeepLinkNavigate(handleDeepLink) : undefined;
     return () => {
       if (typeof unsub === 'function') unsub();
     };
   }, [syncState, toast]);
+
+  const handleSaveWebhook = useCallback((url: string) => {
+    setDiscordWebhookUrl(url);
+    api.saveAppSettings({ discordWebhookUrl: url }).catch(() => {});
+  }, []);
 
   const handleStart = async () => {
     toast.info('Запуск сервера', 'Инициализация ядра Minecraft...');
@@ -310,10 +393,9 @@ const AppContent: React.FC = () => {
     );
   }
 
-  // Minecraft client connection address (clean IP:port, never URI scheme)
   const serverAddress =
-    state.tunnel?.enabled && state.tunnel?.isOnline && state.tunnel?.publicAddress
-      ? state.tunnel.publicAddress
+    state.tunnel?.enabled && state.tunnel?.isOnline && (state.tunnel?.address || state.tunnel?.publicAddress)
+      ? (state.tunnel.address || state.tunnel.publicAddress)!
       : state.port === 25565
       ? '127.0.0.1'
       : `127.0.0.1:${state.port}`;
@@ -385,36 +467,54 @@ const AppContent: React.FC = () => {
               transition={{ duration: 0.14, ease: 'easeOut' }}
               className="max-w-7xl mx-auto"
             >
-              {currentTab === 'overview' && (
-                <OverviewPage
-                  state={state}
-                  onNavigate={setCurrentTab}
-                  onStart={handleStart}
-                  onStop={handleStop}
-                  onPlayMinecraft={handlePlayMinecraft}
-                />
-              )}
-              {currentTab === 'console' && <ConsolePage status={state.status} />}
-              {currentTab === 'friends' && (
-                <FriendsTunnelPage tunnel={state.tunnel} gameVersion={state.version} />
-              )}
-              {currentTab === 'bots' && (
-                <BotsPage serverVersion={state.version} serverPort={state.port} />
-              )}
-              {currentTab === 'mods' && (
-                <ModsPluginsPage serverSoftware={state.software} serverVersion={state.version} serverStatus={state.status} />
-              )}
-              {currentTab === 'software' && (
-                <SoftwarePage
-                  currentSoftware={state.software}
-                  currentVersion={state.version}
-                  onCoreChanged={handleCoreChanged}
-                />
-              )}
-              {currentTab === 'options' && <OptionsPage />}
-              {currentTab === 'players' && <PlayersPage />}
-              {currentTab === 'files' && <FilesPage />}
-              {currentTab === 'worlds' && <WorldsBackupsPage />}
+              <Suspense fallback={<PageFallback />}>
+                {currentTab === 'overview' && (
+                  <OverviewPage
+                    state={state}
+                    recentLogs={recentLogs}
+                    onNavigate={setCurrentTab}
+                    onStart={handleStart}
+                    onStop={handleStop}
+                    onPlayMinecraft={handlePlayMinecraft}
+                  />
+                )}
+                {currentTab === 'console' && <ConsolePage status={state.status} />}
+                {currentTab === 'friends' && (
+                  <FriendsTunnelPage
+                    tunnel={state.tunnel}
+                    gameVersion={state.version}
+                    serverStatus={state.status}
+                    serverTps={state.metrics?.tps ?? null}
+                    discordWebhookUrl={discordWebhookUrl}
+                    onSaveWebhook={handleSaveWebhook}
+                  />
+                )}
+                {currentTab === 'bots' && (
+                  <BotsPage
+                    serverVersion={state.version}
+                    serverPort={state.port}
+                    onlineMode={Boolean(state.onlineMode)}
+                  />
+                )}
+                {currentTab === 'mods' && (
+                  <ModsPluginsPage
+                    serverSoftware={state.software}
+                    serverVersion={state.version}
+                    serverStatus={state.status}
+                  />
+                )}
+                {currentTab === 'software' && (
+                  <SoftwarePage
+                    currentSoftware={state.software}
+                    currentVersion={state.version}
+                    onCoreChanged={handleCoreChanged}
+                  />
+                )}
+                {currentTab === 'options' && <OptionsPage />}
+                {currentTab === 'players' && <PlayersPage serverStatus={state.status} />}
+                {currentTab === 'files' && <FilesPage />}
+                {currentTab === 'worlds' && <WorldsBackupsPage />}
+              </Suspense>
             </motion.div>
           </AnimatePresence>
         </main>
@@ -436,54 +536,70 @@ const AppContent: React.FC = () => {
         onOpenJoinRoom={() => setIsJoinRoomOpen(true)}
       />
 
-      <QuickSetupWizard
-        isOpen={isWizardOpen}
-        onClose={() => setIsWizardOpen(false)}
-        currentSoftware={state.software}
-        currentVersion={state.version}
-        currentPort={state.port}
-        onOpenImport={() => setIsImportModalOpen(true)}
-        onComplete={({ software, version, port }) => {
-          setServers((prev) =>
-            prev.map((s) =>
-              s.id === currentServerId ? { ...s, software, version, port } : s
-            )
-          );
-          syncState();
-        }}
-      />
+      {isWizardOpen && (
+        <Suspense fallback={null}>
+          <QuickSetupWizard
+            isOpen={isWizardOpen}
+            onClose={() => setIsWizardOpen(false)}
+            currentSoftware={state.software}
+            currentVersion={state.version}
+            currentPort={state.port}
+            onOpenImport={() => setIsImportModalOpen(true)}
+            onComplete={({ software, version, port }) => {
+              setServers((prev) =>
+                prev.map((s) =>
+                  s.id === currentServerId ? { ...s, software, version, port } : s
+                )
+              );
+              syncState();
+            }}
+          />
+        </Suspense>
+      )}
 
-      <ImportServerModal
-        isOpen={isImportModalOpen}
-        onClose={() => setIsImportModalOpen(false)}
-        onImportSuccess={(newServer) => {
-          setServers((prev) => {
-            const exists = prev.some((s) => s.id === newServer.id);
-            if (exists) return prev.map((s) => (s.id === newServer.id ? newServer : s));
-            return [...prev, newServer];
-          });
-          setCurrentServerId(newServer.id);
-          setCurrentTab('overview');
-          api.getServerState().then((s) => setState(s)).catch(() => {});
-        }}
-      />
+      {isImportModalOpen && (
+        <Suspense fallback={null}>
+          <ImportServerModal
+            isOpen={isImportModalOpen}
+            onClose={() => setIsImportModalOpen(false)}
+            onImportSuccess={(newServer) => {
+              setServers((prev) => {
+                const exists = prev.some((s) => s.id === newServer.id);
+                if (exists) return prev.map((s) => (s.id === newServer.id ? newServer : s));
+                return [...prev, newServer];
+              });
+              setCurrentServerId(newServer.id);
+              setCurrentTab('overview');
+              api.getServerState().then((s) => setState(s)).catch(() => {});
+            }}
+          />
+        </Suspense>
+      )}
 
-      <JoinRoomModal
-        isOpen={isJoinRoomOpen}
-        onClose={() => {
-          setIsJoinRoomOpen(false);
-          setDeepLinkCode('');
-        }}
-        defaultRelayUrl={friendsService.getRelayUrl()}
-        initialCode={deepLinkCode}
-      />
+      {isJoinRoomOpen && (
+        <Suspense fallback={null}>
+          <JoinRoomModal
+            isOpen={isJoinRoomOpen}
+            onClose={() => {
+              setIsJoinRoomOpen(false);
+              setDeepLinkCode('');
+            }}
+            defaultRelayUrl={friendsService.getRelayUrl()}
+            initialCode={deepLinkCode}
+          />
+        </Suspense>
+      )}
 
-      <WelcomeOnboardingModal
-        isOpen={isWelcomeOpen}
-        onClose={() => setIsWelcomeOpen(false)}
-        onCreateFirstServer={handleCreateServer}
-        onOpenImport={() => setIsImportModalOpen(true)}
-      />
+      {isWelcomeOpen && (
+        <Suspense fallback={null}>
+          <WelcomeOnboardingModal
+            isOpen={isWelcomeOpen}
+            onClose={() => setIsWelcomeOpen(false)}
+            onCreateFirstServer={handleCreateServer}
+            onOpenImport={() => setIsImportModalOpen(true)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

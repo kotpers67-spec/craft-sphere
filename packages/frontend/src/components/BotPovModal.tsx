@@ -14,7 +14,7 @@ import {
   MousePointer,
   RotateCcw,
 } from 'lucide-react';
-import { getApiBase } from '../services/api';
+import { api, getApiBase } from '../services/api';
 import { useToast } from './Toast';
 
 export interface BotPovBlock {
@@ -39,6 +39,7 @@ export interface BotStateDto {
   locked: boolean;
   health?: number;
   food?: number;
+  level?: number;
   playingMacroId?: string | null;
 }
 
@@ -123,6 +124,8 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
 
   const [botState, setBotState] = useState<BotStateDto | null>(null);
   const [blocks, setBlocks] = useState<BotPovBlock[]>([]);
+  const [worldLoaded, setWorldLoaded] = useState<boolean>(true);
+  const [povMessage, setPovMessage] = useState<string | null>(null);
   const [brokenKeys, setBrokenKeys] = useState<Set<string>>(new Set());
   const [placedBlocks, setPlacedBlocks] = useState<Map<string, string>>(new Map());
   const [macros, setMacros] = useState<BotMacro[]>([]);
@@ -138,10 +141,12 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
   // Запись
   const [countdown, setCountdown] = useState<number | null>(null);
   const [isRecording, setIsRecording] = useState(false);
-  const [recordName, setRecordName] = useState('Ферма пшеницы');
+  const [recordName, setRecordName] = useState('Макрос бота');
   const recordStartRef = useRef<number>(0);
   const recordedEventsRef = useRef<BotMacroEvent[]>([]);
   const [recordedCount, setRecordedCount] = useState(0);
+  const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const povInFlightRef = useRef<boolean>(false);
 
   // Воспроизведение и видео-таймлайн
   const [isPlayingPreview, setIsPlayingPreview] = useState(false);
@@ -162,44 +167,77 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
 
   const selectedMacro = macros.find((m) => m.id === selectedMacroId) || null;
 
+  // Reset local block edits and countdown when botId changes or unmounts
+  useEffect(() => {
+    setBrokenKeys(new Set());
+    setPlacedBlocks(new Map());
+    setIsRecording(false);
+    setCountdown(null);
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    return () => {
+      if (countdownTimerRef.current) {
+        clearInterval(countdownTimerRef.current);
+        countdownTimerRef.current = null;
+      }
+    };
+  }, [botId]);
+
   const fetchPov = useCallback(async () => {
-    if (!botId) return;
+    if (!botId || povInFlightRef.current) return;
+    povInFlightRef.current = true;
     try {
-      const res = await fetch(`${getApiBase()}/bots/${encodeURIComponent(botId)}/pov`);
+      const res = await api.authFetch(`${getApiBase()}/bots/${encodeURIComponent(botId)}/pov`);
+      if (!res.ok) return;
       const data = await res.json();
       if (data.success) {
         setBotState(data.state);
         setBlocks(data.blocks || []);
+        setWorldLoaded(data.worldLoaded !== false);
+        setPovMessage(typeof data.message === 'string' && data.message ? data.message : null);
       }
     } catch {
       // ignore poll error
+    } finally {
+      povInFlightRef.current = false;
     }
   }, [botId]);
 
   const fetchMacros = useCallback(async () => {
     try {
-      const res = await fetch(`${getApiBase()}/bots/macros`);
+      const res = await api.authFetch(`${getApiBase()}/bots/macros`);
+      if (!res.ok) return;
       const data = await res.json();
       if (data.success && Array.isArray(data.macros)) {
         setMacros(data.macros);
-        if (!selectedMacroId && data.macros.length > 0) {
-          setSelectedMacroId(data.macros[0].id);
-          setTrimStartMs(0);
-          setTrimEndMs(data.macros[0].durationMs);
-        }
+        setSelectedMacroId((prev) => {
+          if (prev && data.macros.some((m: BotMacro) => m.id === prev)) return prev;
+          if (data.macros.length > 0) {
+            setTrimStartMs(0);
+            setTrimEndMs(data.macros[0].durationMs);
+            return data.macros[0].id;
+          }
+          return null;
+        });
       }
     } catch {
       // ignore
     }
-  }, [selectedMacroId]);
+  }, []);
 
   useEffect(() => {
     if (!botId) return;
     fetchPov();
-    fetchMacros();
     const timer = setInterval(fetchPov, 250);
     return () => clearInterval(timer);
-  }, [botId, fetchPov, fetchMacros]);
+  }, [botId, fetchPov]);
+
+  useEffect(() => {
+    if (!botId) return;
+    fetchMacros();
+  }, [botId, fetchMacros]);
 
   useEffect(() => {
     const onPlChange = () => {
@@ -226,11 +264,12 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
     }) => {
       if (!botId) return;
       try {
-        const res = await fetch(`${getApiBase()}/bots/${encodeURIComponent(botId)}/control`, {
+        const res = await api.authFetch(`${getApiBase()}/bots/${encodeURIComponent(botId)}/control`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
+        if (!res.ok) return;
         const data = await res.json();
         if (data.success && data.bot) {
           setBotState(data.bot);
@@ -270,7 +309,11 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
   useEffect(() => {
     if (!botId) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
       const code = e.code;
       if (e.key >= '1' && e.key <= '9') {
         setSelectedSlot(Number(e.key) - 1);
@@ -625,7 +668,7 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
     const startAt = performance.now();
     const initialMs = playheadMs >= trimEndMs ? trimStartMs : playheadMs;
 
-    const raf = setInterval(() => {
+    const timer = setInterval(() => {
       const elapsed = performance.now() - startAt;
       const nextMs = initialMs + elapsed;
       if (nextMs >= trimEndMs) {
@@ -638,13 +681,13 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
       syncHudAtTime(nextMs);
     }, 33);
 
-    return () => clearInterval(raf);
-  }, [isPlayingPreview, selectedMacro, trimStartMs, trimEndMs]);
+    return () => clearInterval(timer);
+  }, [isPlayingPreview, selectedMacro, trimStartMs, trimEndMs, syncHudAtTime]);
 
   const handleToggleLock = async () => {
     if (!botId || !botState) return;
     try {
-      const res = await fetch(`${getApiBase()}/bots/${encodeURIComponent(botId)}/lock`, {
+      const res = await api.authFetch(`${getApiBase()}/bots/${encodeURIComponent(botId)}/lock`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -656,8 +699,8 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
           pitch: botState.pitch,
         }),
       });
-      const data = await res.json();
-      if (data.success && data.bot) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.bot) {
         setBotState(data.bot);
         toast.success(
           data.bot.locked ? 'Позиция зафиксирована' : 'Фиксация снята',
@@ -665,6 +708,8 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
             ? `Бот удерживается на [${data.bot.x}, ${data.bot.y}, ${data.bot.z}]`
             : 'Бот снова может свободно перемещаться'
         );
+      } else {
+        toast.error('Ошибка', data.message || 'Не удалось изменить фиксацию бота');
       }
     } catch {
       toast.error('Ошибка', 'Не удалось изменить фиксацию бота');
@@ -675,10 +720,14 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
     if (isRecording || countdown !== null) return;
     setCountdown(3);
     let left = 3;
-    const timer = setInterval(() => {
+    if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
+    countdownTimerRef.current = setInterval(() => {
       left -= 1;
       if (left <= 0) {
-        clearInterval(timer);
+        if (countdownTimerRef.current) {
+          clearInterval(countdownTimerRef.current);
+          countdownTimerRef.current = null;
+        }
         setCountdown(null);
         recordedEventsRef.current = [];
         setRecordedCount(0);
@@ -696,7 +745,7 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
     setIsRecording(false);
     const durationMs = Math.max(500, Date.now() - recordStartRef.current);
     try {
-      const res = await fetch(`${getApiBase()}/bots/macros`, {
+      const res = await api.authFetch(`${getApiBase()}/bots/macros`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -706,11 +755,13 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
           events: recordedEventsRef.current,
         }),
       });
-      const data = await res.json();
-      if (data.success && data.macro) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.macro) {
         toast.success('Запись сохранена', `Событий: ${data.macro.events.length}`);
         await fetchMacros();
         setSelectedMacroId(data.macro.id);
+      } else {
+        toast.error('Ошибка', data.message || 'Не удалось сохранить запись');
       }
     } catch {
       toast.error('Ошибка', 'Не удалось сохранить запись');
@@ -719,9 +770,8 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
 
   const handlePlayMacroOnBot = async () => {
     if (!botId || !selectedMacro) return;
-    setIsPlayingPreview(true);
     try {
-      await fetch(
+      const res = await api.authFetch(
         `${getApiBase()}/bots/${encodeURIComponent(botId)}/macros/${encodeURIComponent(selectedMacro.id)}/play`,
         {
           method: 'POST',
@@ -729,6 +779,24 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
           body: JSON.stringify({ startMs: trimStartMs, endMs: trimEndMs, loop: false }),
         }
       );
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast.error('Ошибка воспроизведения', data.message || `HTTP ${res.status}`);
+        return;
+      }
+      setIsPlayingPreview(true);
+    } catch {
+      toast.error('Ошибка воспроизведения', 'Не удалось отправить макрос боту');
+    }
+  };
+
+  const handleStopMacroOnBot = async () => {
+    setIsPlayingPreview(false);
+    if (!botId) return;
+    try {
+      await api.authFetch(`${getApiBase()}/bots/${encodeURIComponent(botId)}/macros/stop`, {
+        method: 'POST',
+      });
     } catch {
       // ignore
     }
@@ -743,18 +811,24 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
       .map((ev) => ({ ...ev, t: Math.max(0, ev.t - newStart) }));
     const newDuration = Math.max(100, newEnd - newStart);
 
-    const res = await fetch(`${getApiBase()}/bots/macros/${encodeURIComponent(selectedMacro.id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ durationMs: newDuration, events: trimmedEvents }),
-    });
-    const data = await res.json();
-    if (data.success && data.macro) {
-      toast.success('Обрезка применена', `Новая длительность: ${(newDuration / 1000).toFixed(1)}с`);
-      await fetchMacros();
-      setPlayheadMs(0);
-      setTrimStartMs(0);
-      setTrimEndMs(newDuration);
+    try {
+      const res = await api.authFetch(`${getApiBase()}/bots/macros/${encodeURIComponent(selectedMacro.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ durationMs: newDuration, events: trimmedEvents }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.macro) {
+        toast.success('Обрезка применена', `Новая длительность: ${(newDuration / 1000).toFixed(1)}с`);
+        await fetchMacros();
+        setPlayheadMs(0);
+        setTrimStartMs(0);
+        setTrimEndMs(newDuration);
+      } else {
+        toast.error('Ошибка обрезки', data.message || 'Не удалось обновить макрос');
+      }
+    } catch {
+      toast.error('Ошибка обрезки', 'Сбой сети при сохранении');
     }
   };
 
@@ -773,18 +847,24 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
       .map((ev) => (ev.t > cutB ? { ...ev, t: ev.t - cutLen } : ev));
     const newDuration = Math.max(100, selectedMacro.durationMs - cutLen);
 
-    const res = await fetch(`${getApiBase()}/bots/macros/${encodeURIComponent(selectedMacro.id)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ durationMs: newDuration, events: updatedEvents }),
-    });
-    const data = await res.json();
-    if (data.success && data.macro) {
-      toast.success('Фрагмент вырезан', `Удалено ${(cutLen / 1000).toFixed(1)}с`);
-      await fetchMacros();
-      setPlayheadMs(0);
-      setTrimStartMs(0);
-      setTrimEndMs(newDuration);
+    try {
+      const res = await api.authFetch(`${getApiBase()}/bots/macros/${encodeURIComponent(selectedMacro.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ durationMs: newDuration, events: updatedEvents }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.macro) {
+        toast.success('Фрагмент вырезан', `Удалено ${(cutLen / 1000).toFixed(1)}с`);
+        await fetchMacros();
+        setPlayheadMs(0);
+        setTrimStartMs(0);
+        setTrimEndMs(newDuration);
+      } else {
+        toast.error('Ошибка редактирования', data.message || 'Не удалось вырезать фрагмент');
+      }
+    } catch {
+      toast.error('Ошибка редактирования', 'Сбой сети при сохранении');
     }
   };
 
@@ -926,16 +1006,18 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
             />
 
             {/* Подсказка Pointer Lock */}
-            <div className="absolute top-2.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded bg-black/60 text-[10px] text-white/80 pointer-events-none">
-              {pointerLocked
+            <div className="dark-surface absolute top-2.5 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded bg-black/60 text-[10px] text-white/80 pointer-events-none text-center max-w-[90%] truncate">
+              {!worldLoaded && povMessage
+                ? povMessage
+                : pointerLocked
                 ? 'Режим обзора (Esc — освободить мышь, ЛКМ — сломать, ПКМ — поставить)'
                 : 'Кликните по экрану для обзора мышью • WASD — ходьба • Space — прыжок'}
             </div>
 
             {/* Minecraft-хотбар снизу поверх 3D-экрана */}
-            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 pointer-events-none">
+            <div className="dark-surface absolute bottom-2 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 pointer-events-none">
               <div className="text-[10px] font-bold text-lime-400 drop-shadow">
-                Ур. 30 • ❤️ {botState?.health ?? 20}/20 • 🍖 {botState?.food ?? 20}/20
+                {typeof botState?.level === 'number' ? `Ур. ${botState.level} • ` : ''}HP {botState?.health ?? '—'}/20 • Голод {botState?.food ?? '—'}/20
               </div>
               <div className="flex gap-1 bg-black/75 p-1 border-2 border-[#3f4354] pointer-events-auto">
                 {HOTBAR_ITEMS.map((item, idx) => (
@@ -1178,7 +1260,7 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
                 <button
                   type="button"
                   onClick={() =>
-                    isPlayingPreview ? setIsPlayingPreview(false) : handlePlayMacroOnBot()
+                    isPlayingPreview ? handleStopMacroOnBot() : handlePlayMacroOnBot()
                   }
                   className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5"
                 >
@@ -1216,11 +1298,19 @@ export const BotPovModal: React.FC<BotPovModalProps> = ({ botId, onClose }) => {
                 <button
                   type="button"
                   onClick={async () => {
-                    await fetch(`${getApiBase()}/bots/macros/${encodeURIComponent(selectedMacro.id)}`, {
-                      method: 'DELETE',
-                    });
-                    setSelectedMacroId(null);
-                    await fetchMacros();
+                    try {
+                      const res = await api.authFetch(`${getApiBase()}/bots/macros/${encodeURIComponent(selectedMacro.id)}`, {
+                        method: 'DELETE',
+                      });
+                      if (!res.ok) {
+                        toast.error('Ошибка удаления', `HTTP ${res.status}`);
+                        return;
+                      }
+                      setSelectedMacroId(null);
+                      await fetchMacros();
+                    } catch {
+                      toast.error('Ошибка удаления', 'Не удалось удалить макрос');
+                    }
                   }}
                   className="ml-auto px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-400 text-xs flex items-center gap-1.5"
                 >

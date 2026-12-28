@@ -77,31 +77,27 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
 const toastConfig: Record<
   ToastType,
-  { icon: typeof CheckCircle2; border: string; bg: string; iconColor: string }
+  { icon: typeof CheckCircle2; border: string; iconColor: string }
 > = {
   success: {
     icon: CheckCircle2,
-    border: 'border-emerald-500/30',
-    bg: 'bg-[#0f1411]/95',
-    iconColor: 'text-emerald-400',
+    border: 'border-emerald-500/40',
+    iconColor: 'text-emerald-500',
   },
   error: {
     icon: XCircle,
-    border: 'border-rose-500/30',
-    bg: 'bg-[#181113]/95',
-    iconColor: 'text-rose-400',
+    border: 'border-rose-500/40',
+    iconColor: 'text-rose-500',
   },
   warning: {
     icon: AlertTriangle,
-    border: 'border-amber-500/30',
-    bg: 'bg-[#18150f]/95',
-    iconColor: 'text-amber-400',
+    border: 'border-amber-500/40',
+    iconColor: 'text-amber-500',
   },
   info: {
     icon: Info,
-    border: 'border-blue-500/30',
-    bg: 'bg-[#0d1117]/95',
-    iconColor: 'text-blue-400',
+    border: 'border-blue-500/40',
+    iconColor: 'text-blue-500',
   },
 };
 
@@ -116,20 +112,24 @@ const ToastCard: React.FC<{ item: ToastItem; onClose: () => void }> = ({ item, o
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.15 } }}
       transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-      className={`pointer-events-auto flex items-start gap-3 p-3.5 rounded-xl border ${cfg.border} ${cfg.bg} backdrop-blur-md shadow-xl shadow-black/50 min-w-0`}
+      style={{
+        backgroundColor: 'var(--bg-card)',
+        color: 'var(--text-primary)',
+      }}
+      className={`pointer-events-auto flex items-start gap-3 p-3.5 rounded-xl border ${cfg.border} backdrop-blur-md shadow-xl shadow-black/25 min-w-0`}
     >
       <Icon className={`w-5 h-5 shrink-0 mt-0.5 ${cfg.iconColor}`} />
       <div className="flex-1 min-w-0">
-        <h4 className="text-xs font-semibold text-white truncate">{item.title}</h4>
+        <h4 className="text-xs font-semibold text-[var(--text-primary)] truncate">{item.title}</h4>
         {item.message && (
-          <p className="text-[11px] text-slate-200 mt-0.5 line-clamp-2 leading-relaxed break-words">
+          <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 line-clamp-2 leading-relaxed break-words">
             {item.message}
           </p>
         )}
       </div>
       <button
         onClick={onClose}
-        className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+        className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors shrink-0"
         title="Закрыть"
       >
         <X className="w-3.5 h-3.5" />

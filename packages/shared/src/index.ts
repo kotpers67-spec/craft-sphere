@@ -63,7 +63,9 @@ export interface ServerMetrics {
   cpuUsagePercent: number;
   memoryUsedMb: number;
   memoryMaxMb: number;
-  tps: number;
+  memoryMeasured?: boolean;
+  tps: number | null;
+  mspt?: number | null;
   uptimeSeconds: number;
 }
 
@@ -182,21 +184,40 @@ export interface SearchModsQuery {
 }
 
 export interface SearchModsResponse {
+  hits: ModCatalogItem[];
+  total_hits: number;
   items: ModCatalogItem[];
   total: number;
   hasMore: boolean;
   offset: number;
+  requiresApiKey?: boolean;
+  unavailable?: boolean;
+  error?: string;
 }
 
 export interface InstalledModItem {
+  fileName: string;
   filename: string;
   name: string;
   id?: string;
   source?: string;
   version?: string;
+  type: 'mod' | 'plugin';
+  size: number;
   sizeBytes: number;
+  modifiedAt: string;
   enabled: boolean;
   folder: 'mods' | 'plugins';
+}
+
+export interface ModDownloadProgress {
+  id: string;
+  fileName?: string;
+  percent: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  status: 'downloading' | 'completed' | 'error';
+  message?: string;
 }
 
 export interface PeerInfo {
@@ -322,11 +343,31 @@ export interface ServerProfile {
   isCurrent?: boolean;
 }
 
+export type BackupType = 'full' | 'world_only' | 'configs_only';
+
 export interface WorldData {
   name: string;
   sizeBytes: number;
   lastModified: string;
   isCurrent: boolean;
+  seed?: string;
+  generator?: string;
+  hardcore?: boolean;
+}
+
+export interface CreateWorldPayload {
+  name: string;
+  seed?: string;
+  generator?: 'default' | 'flat' | 'largeBiomes' | 'amplified';
+  hardcore?: boolean;
+  setActive?: boolean;
+}
+
+export interface CreateWorldResponse {
+  success: boolean;
+  world?: WorldData;
+  message: string;
+  requiresRestart?: boolean;
 }
 
 export interface ServerBackup {
@@ -335,6 +376,14 @@ export interface ServerBackup {
   sizeBytes: number;
   createdAt: string;
   comment?: string;
+  backupType?: BackupType;
+}
+
+export interface RestoreBackupResponse {
+  success: boolean;
+  backupId: string;
+  restoredFiles?: number;
+  message: string;
 }
 
 export interface FileEntry {
@@ -440,6 +489,67 @@ export interface AutostartConfig {
 
 export type DimensionType = 'overworld' | 'the_nether' | 'nether' | 'the_end';
 
+export type BotState = 'connecting' | 'online' | 'reconnecting' | 'idle' | 'disconnected' | 'error';
+
+export interface BotInfo {
+  id: string;
+  username: string;
+  host: string;
+  port: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  dimension: string;
+  connected: boolean;
+  state: BotState;
+  locked: boolean;
+  lockPos?: { x: number; y: number; z: number; yaw: number; pitch: number };
+  health: number;
+  food: number;
+  uptimeSecs: number;
+  chunksLoaded: number;
+  createdAt: number;
+  pingMs?: number;
+  lastError?: string | null;
+  onlineMode?: boolean;
+  playingMacroId?: string | null;
+  chatLog?: Array<{ text: string; timestamp: number }>;
+}
+
+export interface BotPovBlock {
+  dx: number;
+  dy: number;
+  dz: number;
+  x: number;
+  y: number;
+  z: number;
+  id: string;
+}
+
+export interface BotControlPayload {
+  keys?: {
+    forward?: boolean;
+    back?: boolean;
+    left?: boolean;
+    right?: boolean;
+    jump?: boolean;
+    sneak?: boolean;
+    sprint?: boolean;
+  };
+  deltaYaw?: number;
+  deltaPitch?: number;
+  yaw?: number;
+  pitch?: number;
+  action?: 'attack' | 'use' | 'none';
+  durationMs?: number;
+}
+
+export interface BotChatPayload {
+  message: string;
+}
+
 export interface ChunkLoaderBot {
   id: string;
   name: string;
@@ -456,11 +566,14 @@ export interface ChunkLoaderBot {
 }
 
 export interface CreateBotPayload {
-  name: string;
-  dimension: DimensionType;
-  x: number;
-  y: number;
-  z: number;
+  username?: string;
+  name?: string;
+  dimension?: DimensionType;
+  x?: number;
+  y?: number;
+  z?: number;
+  accessToken?: string;
+  stayOnline?: boolean;
 }
 
 export interface TeleportBotPayload {

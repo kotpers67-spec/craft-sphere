@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { ModItem } from '@craft-sphere/shared';
-import { ResilientDownloader } from './resilient-downloader.js';
+import { ResilientDownloader, type DownloadProgressInfo } from './resilient-downloader.js';
 
 const CURSEFORGE_API_BASE = 'https://api.curseforge.com/v1';
 const MINECRAFT_GAME_ID = 432;
@@ -50,7 +50,7 @@ export class CurseForgeService {
     return {
       Accept: 'application/json',
       'x-api-key': this.apiKey,
-      'User-Agent': 'CraftSphere/1.2.0',
+      'User-Agent': 'CraftSphere/1.5.0',
     };
   }
 
@@ -204,7 +204,8 @@ export class CurseForgeService {
   public async install(
     id: string,
     projectType: 'mod' | 'plugin' = 'mod',
-    customName?: string
+    customName?: string,
+    onProgress?: (info: DownloadProgressInfo) => void
   ): Promise<{ success: boolean; message: string; fileName?: string }> {
     if (!this.apiKey) {
       return {
@@ -245,6 +246,7 @@ export class CurseForgeService {
       const dlResult = await ResilientDownloader.download(candidate.downloadUrl, targetDir, {
         customName: customName || candidate.fileName,
         timeoutMs: 45000,
+        onProgress,
       });
 
       if (dlResult.success && dlResult.fileName) {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Cpu,
   HardDrive,
@@ -23,6 +23,7 @@ import type { ServerFullState } from '@craft-sphere/shared';
 
 interface OverviewPageProps {
   state: ServerFullState;
+  recentLogs?: string[];
   onNavigate: (tab: any) => void;
   onStart: () => void;
   onStop: () => void;
@@ -31,6 +32,7 @@ interface OverviewPageProps {
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({
   state,
+  recentLogs = [],
   onNavigate,
   onStart,
   onStop,
@@ -40,9 +42,20 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   const memUsed = state.metrics?.memoryUsedMb ?? 0;
   const memMax = state.metrics?.memoryMaxMb ?? 4096;
   const cpuPct = state.metrics?.cpuUsagePercent ?? 0;
-  const tpsVal = state.metrics?.tps ?? 0;
+  const rawTps = state.metrics?.tps as number | null | undefined;
+  const hasRealTps = typeof rawTps === 'number' && Number.isFinite(rawTps) && rawTps > 0;
+  const tpsVal = hasRealTps ? rawTps : 0;
   const memPercent = memMax ? Math.round((memUsed / memMax) * 100) : 0;
   const toast = useToast();
+  const javaPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (javaPollRef.current) clearInterval(javaPollRef.current);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [onlineMode, setOnlineMode] = useState<boolean>(state.onlineMode ?? false);
@@ -76,7 +89,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     if (installingJava) return;
     setInstallingJava(true);
     setJavaProgress({ percent: 0, message: `Подготовка загрузки Java ${targetVer}...` });
-    const poll = setInterval(async () => {
+    if (javaPollRef.current) clearInterval(javaPollRef.current);
+    javaPollRef.current = setInterval(async () => {
       try {
         const p = await api.getJavaInstallProgress();
         setJavaProgress({ percent: p.percent, message: p.message });
@@ -85,7 +99,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
     try {
       const res = await api.installJava(targetVer);
-      clearInterval(poll);
+      if (javaPollRef.current) {
+        clearInterval(javaPollRef.current);
+        javaPollRef.current = null;
+      }
       if (res.success) {
         setJavaProgress({ percent: 100, message: res.message });
         toast.success(`Java ${targetVer} установлена`, 'Теперь можно запускать сервер!');
@@ -95,7 +112,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         toast.error(`Ошибка установки Java ${targetVer}`, res.message);
       }
     } catch (err: any) {
-      clearInterval(poll);
+      if (javaPollRef.current) {
+        clearInterval(javaPollRef.current);
+        javaPollRef.current = null;
+      }
       toast.error('Ошибка установки Java', err?.message || 'Сбой загрузки');
     } finally {
       setInstallingJava(false);
@@ -121,7 +141,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     if (ok) {
       setCopiedAddr(true);
       toast.success('Адрес скопирован', primaryAddress);
-      setTimeout(() => setCopiedAddr(false), 2000);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedAddr(false), 2000);
     } else {
       toast.error('Ошибка копирования', 'Выделите адрес вручную');
     }
@@ -159,7 +180,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <StatusBadge status={state.status} />
             </div>
             <p className="text-xs text-[var(--text-secondary)] max-w-xl truncate">
-              {state.motd.replace(/§[0-9a-fk-or]/g, '')}
+              {(state.motd || 'CraftSphere Minecraft Server').replace(/§[0-9a-fk-or]/g, '')}
             </p>
           </div>
 
@@ -368,11 +389,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
         <MetricCard
           label="Тикрейт (TPS)"
-          value={tpsVal.toFixed(1)}
-          subValue={tpsVal >= 19.5 ? 'Стабильно' : 'Просадки'}
+          value={hasRealTps ? tpsVal.toFixed(1) : '—'}
+          subValue={hasRealTps ? (tpsVal >= 19.5 ? 'Стабильно' : 'Просадки') : isOnline ? 'Замер…' : 'Офлайн'}
           icon={Activity}
-          percent={(tpsVal / 20) * 100}
-          color={tpsVal >= 18 ? 'emerald' : 'rose'}
+          percent={hasRealTps ? (tpsVal / 20) * 100 : 0}
+          color={!hasRealTps ? 'blue' : tpsVal >= 18 ? 'emerald' : 'rose'}
         />
 
         <MetricCard
@@ -413,20 +434,28 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               borderColor: 'var(--border-subtle)',
               color: 'var(--text-secondary)',
             }}
-            className="border rounded-md p-3 font-mono text-xs space-y-1 overflow-x-auto min-h-[120px] tabular-nums"
+            className="border rounded-md p-3 font-mono text-xs space-y-1 overflow-x-auto max-h-44 overflow-y-auto min-h-[120px] tabular-nums"
           >
-            {isOnline ? (
-              <>
-                <p className="text-[var(--text-muted)]">
-                  [INFO]: Preparing start region for dimension minecraft:overworld
+            {recentLogs.length > 0 ? (
+              recentLogs.slice(-12).map((line, i) => (
+                <p
+                  key={`${i}-${line.slice(0, 16)}`}
+                  className={
+                    /ERROR|FATAL|Exception/i.test(line)
+                      ? 'text-rose-500 break-words'
+                      : /WARN/i.test(line)
+                      ? 'text-amber-500 break-words'
+                      : 'text-[var(--text-secondary)] break-words'
+                  }
+                >
+                  {line}
                 </p>
-                <p style={{ color: 'var(--accent)' }} className="font-semibold">
-                  [INFO]: Done! Server listening on port {port}
-                </p>
-                <p className="text-[#10b981]">
-                  [INFO]: Endpoint ready: {primaryAddress}
-                </p>
-              </>
+              ))
+            ) : isOnline ? (
+              <div className="h-full flex flex-col items-center justify-center text-[var(--text-muted)] py-5 text-center">
+                <Terminal className="w-6 h-6 mb-2 opacity-50" />
+                <p>Ожидание новых строк из потока консоли…</p>
+              </div>
             ) : (
               <div className="h-full flex flex-col items-center justify-center text-[var(--text-muted)] py-5 text-center">
                 <Terminal className="w-6 h-6 mb-2 opacity-50" />

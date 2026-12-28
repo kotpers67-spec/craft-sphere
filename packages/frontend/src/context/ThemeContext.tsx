@@ -143,7 +143,7 @@ export const LAYOUTS: LayoutOption[] = [
     id: 'bento',
     name: 'Swiss Modular Bento',
     shortName: 'Bento',
-    description: 'Компактная панель-рейл 56px, верхний поиск Ctrl+K и модульная сетка',
+    description: 'Боковая панель 205px, верхний поиск Ctrl+K и модульная сетка',
   },
   {
     id: 'asymmetric',
@@ -227,12 +227,6 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
 
   const [preset, setPresetState] = useState<PresetId>(() => {
-    if (localStorage.getItem('craftsphere_preset_v150') !== '1') {
-      localStorage.setItem('craftsphere_preset_v150', '1');
-      localStorage.setItem('craftsphere_preset', 'liquid');
-      localStorage.setItem('craftsphere_accent_preset', 'cyan');
-      return 'liquid';
-    }
     const saved = localStorage.getItem('craftsphere_preset') as PresetId;
     return saved && PRESETS.some((p) => p.id === saved) ? saved : 'liquid';
   });
@@ -247,8 +241,10 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
 
   const [glassBlur, setGlassBlurState] = useState<number>(() => {
-    const n = Number(localStorage.getItem('craftsphere_glass_blur'));
-    return Number.isFinite(n) && n >= 0 && n <= 28 ? n : 22;
+    const raw = localStorage.getItem('craftsphere_glass_blur');
+    if (raw === null) return 14;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 && n <= 24 ? n : 14;
   });
 
   const [ambientEnabled, setAmbientEnabledState] = useState<boolean>(() => {

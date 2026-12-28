@@ -1,11 +1,18 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { Readable, Transform } from 'node:stream';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import type { VpnProviderInfo } from '@craft-sphere/shared';
 import { detectVpnAdapters } from './upnp-client.js';
+import { validateDownloadUrl, validateResolvedDownloadUrl } from './security-validator.js';
+
+const execFileAsync = promisify(execFile);
+const MAX_REDIRECTS = 6;
+const USER_AGENT = 'CraftSphere/1.5.0';
 
 export interface VpnInstallProgress {
   id: string;
@@ -26,6 +33,7 @@ interface VpnCatalogDef {
   downloadUrl: string;
   websiteUrl: string;
   fileName: string;
+  expectedSha256?: string;
   exeCandidates: string[];
 }
 
@@ -121,7 +129,7 @@ const VPN_CATALOG: VpnCatalogDef[] = [
     description: 'Широкая сеть серверов, AES-256 и защита от DDoS.',
     requiresRegistration: true,
     bundledInSetup: false,
-    downloadUrl: 'https://www.expressvpn.com/latest#win',
+    downloadUrl: '',
     websiteUrl: 'https://www.expressvpn.com/vpn-software/vpn-windows',
     fileName: 'ExpressVPNSetup.exe',
     exeCandidates: ['C:\\Program Files (x86)\\ExpressVPN\\expressvpn-ui\\ExpressVPN.exe'],
@@ -210,14 +218,29 @@ export class VpnCatalogService {
     ];
     for (const localFile of bundledCandidates) {
       if (fs.existsSync(localFile)) {
+        const verified = await this.verifyInstallerIntegrity(localFile, item.expectedSha256);
+        if (!verified.ok) {
+          return {
+            success: false,
+            message: `Встроенный установщик ${item.name} не прошёл проверку подписи/хеша: ${verified.reason}`,
+            fallbackUrl: item.websiteUrl,
+          };
+        }
         this.launchInstallerFile(localFile);
-        return { success: true, message: `Запущен встроенный установщик ${item.name}`, filePath: localFile };
+        return { success: true, message: `Запущен проверенный встроенный установщик ${item.name}`, filePath: localFile };
       }
     }
 
-    const downloadDir = path.join(os.tmpdir(), 'craftsphere-vpn-installers');
-    fs.mkdirSync(downloadDir, { recursive: true });
-    const targetPath = path.join(downloadDir, item.fileName);
+    if (!item.downloadUrl) {
+      return {
+        success: false,
+        message: `Прямая ссылка на установщик ${item.name} недоступна. Откройте официальный сайт разработчика.`,
+        fallbackUrl: item.websiteUrl,
+      };
+    }
+
+    let downloadDir = '';
+    let targetPath = '';
 
     this.progress = {
       id: item.id,
@@ -229,14 +252,35 @@ export class VpnCatalogService {
     };
 
     try {
-      const res = await fetch(item.downloadUrl, {
-        redirect: 'follow',
-        headers: { 'User-Agent': 'CraftSphere/1.3.0' },
-        signal: AbortSignal.timeout(45000),
-      });
+      let currentUrl = item.downloadUrl;
+      let res: Response | undefined;
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        if (!validateDownloadUrl(currentUrl) || !(await validateResolvedDownloadUrl(currentUrl))) {
+          throw new Error(`Заблокирован небезопасный URL или redirect: ${currentUrl}`);
+        }
+        const attempt = await fetch(currentUrl, {
+          redirect: 'manual',
+          headers: { 'User-Agent': USER_AGENT },
+          signal: AbortSignal.timeout(45000),
+        });
+        if ([301, 302, 303, 307, 308].includes(attempt.status)) {
+          const loc = attempt.headers.get('location');
+          await attempt.body?.cancel();
+          if (!loc) {
+            throw new Error(`Отсутствует Location при HTTP ${attempt.status}`);
+          }
+          if (hop === MAX_REDIRECTS) {
+            throw new Error('Превышено максимальное число redirect-ов');
+          }
+          currentUrl = new URL(loc, currentUrl).href;
+          continue;
+        }
+        res = attempt;
+        break;
+      }
 
-      const contentType = (res.headers.get('content-type') || '').toLowerCase();
-      if (!res.ok || !res.body || contentType.includes('text/html')) {
+      const contentType = (res?.headers.get('content-type') || '').toLowerCase();
+      if (!res || !res.ok || !res.body || contentType.includes('text/html') || contentType.includes('application/xhtml+xml')) {
         this.progress = {
           id: item.id,
           percent: 0,
@@ -252,6 +296,10 @@ export class VpnCatalogService {
         };
       }
 
+      // Скачиваем в уникальную защищённую подпапку (защита от TOCTOU в общем %TEMP%)
+      downloadDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'craftsphere-vpn-'));
+      targetPath = path.join(downloadDir, path.basename(item.fileName));
+
       const totalBytes = parseInt(res.headers.get('content-length') || '0', 10);
       let downloadedBytes = 0;
       const self = this;
@@ -259,7 +307,7 @@ export class VpnCatalogService {
       const tracker = new Transform({
         transform(chunk, _enc, cb) {
           downloadedBytes += chunk.length;
-          const percent = totalBytes > 0 ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100)) : 50;
+          const percent = totalBytes > 0 ? Math.min(99, Math.round((downloadedBytes / totalBytes) * 100)) : 50;
           self.progress = {
             id: item.id,
             percent,
@@ -272,7 +320,34 @@ export class VpnCatalogService {
         },
       });
 
-      await pipeline(Readable.fromWeb(res.body as any), tracker, fs.createWriteStream(targetPath));
+      await pipeline(Readable.fromWeb(res.body as any), tracker, fs.createWriteStream(targetPath, { flags: 'wx' }));
+
+      this.progress = {
+        id: item.id,
+        percent: 99,
+        downloadedBytes,
+        totalBytes: downloadedBytes,
+        status: 'downloading',
+        message: `Проверка цифровой подписи ${item.name}...`,
+      };
+
+      const verified = await this.verifyInstallerIntegrity(targetPath, item.expectedSha256);
+      if (!verified.ok) {
+        await fs.promises.rm(downloadDir, { recursive: true, force: true }).catch(() => {});
+        this.progress = {
+          id: item.id,
+          percent: 0,
+          downloadedBytes,
+          totalBytes: downloadedBytes,
+          status: 'error',
+          message: `Проверка безопасности не пройдена: ${verified.reason}`,
+        };
+        return {
+          success: false,
+          message: `Установщик ${item.name} отклонён: ${verified.reason}. Скачайте его с официального сайта.`,
+          fallbackUrl: item.websiteUrl,
+        };
+      }
 
       this.progress = {
         id: item.id,
@@ -280,7 +355,7 @@ export class VpnCatalogService {
         downloadedBytes,
         totalBytes: downloadedBytes,
         status: 'installing',
-        message: `Запуск установщика ${item.name}...`,
+        message: `Запуск проверенного установщика ${item.name}...`,
       };
 
       this.launchInstallerFile(targetPath);
@@ -291,15 +366,18 @@ export class VpnCatalogService {
         downloadedBytes,
         totalBytes: downloadedBytes,
         status: 'completed',
-        message: `Установщик ${item.name} запущен`,
+        message: `Установщик ${item.name} проверен и запущен`,
       };
 
       return {
         success: true,
-        message: `Установщик ${item.name} скачан и запущен.`,
+        message: `Установщик ${item.name} проверен (SHA-256/Authenticode) и запущен.`,
         filePath: targetPath,
       };
     } catch (err: any) {
+      if (downloadDir) {
+        await fs.promises.rm(downloadDir, { recursive: true, force: true }).catch(() => {});
+      }
       this.progress = {
         id: item.id,
         percent: 0,
@@ -316,6 +394,53 @@ export class VpnCatalogService {
     }
   }
 
+  private async verifyInstallerIntegrity(
+    filePath: string,
+    expectedSha256?: string
+  ): Promise<{ ok: boolean; reason?: string }> {
+    let shaOk = false;
+    if (expectedSha256) {
+      const hash = crypto.createHash('sha256');
+      await new Promise<void>((resolve, reject) => {
+        const s = fs.createReadStream(filePath);
+        s.on('data', (chunk) => hash.update(chunk));
+        s.on('end', () => resolve());
+        s.on('error', reject);
+      });
+      const actual = hash.digest('hex').toLowerCase();
+      if (actual !== expectedSha256.toLowerCase()) {
+        return { ok: false, reason: `Несовпадение SHA-256 (получен ${actual.slice(0, 12)}...)` };
+      }
+      shaOk = true;
+    }
+
+    if (process.platform === 'win32') {
+      try {
+        const escaped = filePath.replace(/'/g, "''");
+        const { stdout } = await execFileAsync(
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            `$sig = Get-AuthenticodeSignature -LiteralPath '${escaped}'; Write-Output $sig.Status`,
+          ],
+          { windowsHide: true, timeout: 15000 }
+        );
+        const status = (stdout || '').trim();
+        if (status === 'Valid') {
+          return { ok: true };
+        }
+        return { ok: false, reason: `Недействительная цифровая подпись Authenticode (${status || 'Unknown'})` };
+      } catch (err: any) {
+        if (shaOk) return { ok: true };
+        return { ok: false, reason: `Не удалось проверить Authenticode подпись: ${err?.message || err}` };
+      }
+    }
+
+    return shaOk ? { ok: true } : { ok: false, reason: 'Отсутствует SHA-256 или подпись для проверки' };
+  }
+
   private launchInstallerFile(filePath: string): void {
     const isMsi = filePath.toLowerCase().endsWith('.msi');
     const cmd = isMsi ? 'msiexec.exe' : filePath;
@@ -323,6 +448,7 @@ export class VpnCatalogService {
     const child = spawn(cmd, args, {
       detached: true,
       stdio: 'ignore',
+      shell: false,
     });
     child.unref();
   }

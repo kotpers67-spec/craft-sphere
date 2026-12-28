@@ -177,13 +177,13 @@ export function detectVpnAdapters(): DetectedVpnAdapter[] {
       const b1 = num !== null ? (num >>> 16) & 0xff : 0;
 
       let provider: DetectedVpnAdapter['provider'] | null = null;
-      if (/radmin/i.test(lowerName) || b0 === 26) {
+      if (/radmin/i.test(lowerName)) {
         provider = 'Radmin VPN';
       } else if (/zerotier|^zt/i.test(lowerName)) {
         provider = 'ZeroTier';
-      } else if (/tailscale/i.test(lowerName) || (b0 === 100 && b1 >= 64 && b1 <= 127)) {
+      } else if (/tailscale/i.test(lowerName)) {
         provider = 'Tailscale';
-      } else if (/hamachi/i.test(lowerName) || b0 === 25) {
+      } else if (/hamachi/i.test(lowerName)) {
         provider = 'Hamachi';
       } else if (/netbird|^wt\d*/i.test(lowerName)) {
         provider = 'NetBird';
@@ -201,6 +201,8 @@ export function detectVpnAdapters(): DetectedVpnAdapter[] {
         provider = 'WireGuard';
       } else if (/openvpn|tap-windows|wintun|^tun\d*/i.test(lowerName)) {
         provider = 'OpenVPN';
+      } else if (b0 === 26 || b0 === 25 || (b0 === 100 && b1 >= 64 && b1 <= 127)) {
+        provider = 'VPN';
       }
 
       if (provider) {
@@ -312,9 +314,27 @@ export function parseSoapFault(xml: string): string | null {
   return null;
 }
 
+const MAX_IGD_XML_BYTES = 512 * 1024;
+
+function isPrivateLanHost(host: string): boolean {
+  const num = ipv4ToUint32(host);
+  if (num === null) return false;
+  const b0 = (num >>> 24) & 0xff;
+  const b1 = (num >>> 16) & 0xff;
+  if (b0 === 10) return true;
+  if (b0 === 192 && b1 === 168) return true;
+  if (b0 === 172 && b1 >= 16 && b1 <= 31) return true;
+  if (b0 === 169 && b1 === 254) return true;
+  return false;
+}
+
 function httpGetText(targetUrl: string, timeoutMs = 2000): Promise<string> {
   return new Promise((resolve, reject) => {
     const parsed = new URL(targetUrl);
+    if (!isPrivateLanHost(parsed.hostname)) {
+      reject(new Error(`IGD LOCATION указывает не на локальный адрес: ${parsed.hostname}`));
+      return;
+    }
     const mod = parsed.protocol === 'https:' ? https : http;
     const req = mod.get(
       parsed,
@@ -326,8 +346,16 @@ function httpGetText(targetUrl: string, timeoutMs = 2000): Promise<string> {
           return;
         }
         const chunks: Buffer[] = [];
-        res.on('data', (chunk: Buffer) => chunks.push(chunk));
-        res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+        let total = 0;
+        res.on('data', (chunk: Buffer) => {
+          total += chunk.length;
+          if (total > MAX_IGD_XML_BYTES) {
+            req.destroy(new Error('Ответ IGD XML превышает допустимый размер 512 КБ'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => resolve(Buffer.concat(chunks, total).toString('utf8')));
       }
     );
     req.on('timeout', () => {
@@ -605,6 +633,8 @@ export async function mapUpnpPort(
 
   const cgnatCheck = isCgnatOrPrivateIp(externalIp);
   if (cgnatCheck.isCgnatOrPrivate) {
+    // Удаляем созданное правило AddPortMapping, чтобы не оставлять висячий проброс при CGNAT
+    await deletePortMapping(gateway.controlUrl, gateway.serviceType, port, 'TCP').catch(() => {});
     return {
       success: false,
       port,

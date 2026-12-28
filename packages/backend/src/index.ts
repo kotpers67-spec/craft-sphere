@@ -4,9 +4,11 @@ import multipart from '@fastify/multipart';
 import fastifyWebsocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import type { WebSocket } from 'ws';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import net from 'node:net';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ServerManager } from './server-manager.js';
 import { ModAggregatorService } from './mod-aggregator.js';
@@ -17,29 +19,163 @@ import { FileManager } from './file-manager.js';
 import { PlayerManager } from './player-manager.js';
 import { ServerScanner } from './server-scanner.js';
 import { AutostartManager } from './autostart-manager.js';
+import { validateServerImportPath } from './security-validator.js';
 import {
   getAdaptiveMemoryRecommendation,
   getRequiredJavaVersion,
   resolveJavaExecutable,
   installJavaRuntime,
   getJavaInstallProgress,
+  parseMemoryMb,
   type RequiredJavaVersion,
 } from './java-runtime.js';
-import { generateOgBannerSvg, sanitizeRoomCode } from './og-image.js';
+import {
+  APP_VERSION,
+  UPDATE_REPO,
+  compareVersions,
+  inspectLatest,
+  issueToken,
+  consumeToken,
+  downloadVerified,
+} from './trusted-update.js';
 import joinRoutes from './api/routes/join.js';
 import { botService, type BotControlPayload } from './bot-manager.js';
 import { botMacroStore, type BotMacroEvent } from './bot-macros.js';
-import type { ServerFullState, ServerSoftwareType, FileEntry } from '@craft-sphere/shared';
+import type {
+  ServerFullState,
+  ServerSoftwareType,
+  FileEntry,
+  BackupType,
+  CreateWorldPayload,
+  ModDownloadProgress,
+} from '@craft-sphere/shared';
 
 const PORT = Number(process.env.PORT || process.env.CRAFTSPHERE_PORT) || 3001;
 const DATA_DIR = process.env.CRAFTSPHERE_DATA_DIR
   ? path.resolve(process.env.CRAFTSPHERE_DATA_DIR)
   : process.cwd();
+const SERVERS_FILE = path.resolve(DATA_DIR, 'servers.json');
+const SETTINGS_FILE = path.resolve(DATA_DIR, 'app-settings.json');
+const MAX_WS_CLIENTS = 32;
+const MAX_WS_BACKPRESSURE_BYTES = 1024 * 1024;
 
-function resolveServerDir(): string {
-  if (process.env.CRAFTSPHERE_SERVER_DIR) {
-    return path.resolve(process.env.CRAFTSPHERE_SERVER_DIR);
+// Per-session cryptographic auth token (passed via env by Electron or printed to stdout for headless mode)
+const envAuthToken = (process.env.CRAFTSPHERE_AUTH_TOKEN || '').trim();
+const AUTH_TOKEN = envAuthToken || crypto.randomBytes(32).toString('hex');
+if (!envAuthToken) {
+  console.log(`[CraftSphere Auth] AUTH_TOKEN=${AUTH_TOKEN}`);
+}
+
+const ALLOWED_LOCAL_ORIGIN_REGEX = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
+
+function isAllowedOrigin(origin: string | undefined): boolean {
+  if (!origin) return true;
+  if (origin === 'null') return false;
+  return ALLOWED_LOCAL_ORIGIN_REGEX.test(origin.trim());
+}
+
+function timingSafeMatch(candidate: string | undefined | null): boolean {
+  if (!candidate || typeof candidate !== 'string') return false;
+  const a = Buffer.from(candidate.trim(), 'utf8');
+  const b = Buffer.from(AUTH_TOKEN, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function extractAuthToken(headers: Record<string, any>, queryToken?: string): string | null {
+  const headerToken = headers['x-craftsphere-token'];
+  if (typeof headerToken === 'string' && headerToken.trim()) {
+    return headerToken.trim();
   }
+  const authHeader = headers['authorization'];
+  if (typeof authHeader === 'string' && /^Bearer\s+/i.test(authHeader)) {
+    return authHeader.replace(/^Bearer\s+/i, '').trim();
+  }
+  const wsProto = headers['sec-websocket-protocol'];
+  if (typeof wsProto === 'string') {
+    for (const part of wsProto.split(',')) {
+      const trimmed = part.trim();
+      if (trimmed.startsWith('craftsphere-auth.')) {
+        return trimmed.slice('craftsphere-auth.'.length).trim();
+      }
+    }
+  }
+  if (typeof queryToken === 'string' && queryToken.trim()) {
+    return queryToken.trim();
+  }
+  return null;
+}
+
+function isPublicRoute(method: string, urlPath: string): boolean {
+  if (method === 'OPTIONS') return true;
+  const cleanPath = urlPath.split('?')[0];
+  if (cleanPath === '/api/health') return true;
+  if (cleanPath.startsWith('/join/')) return true;
+  if (cleanPath.startsWith('/api/og/')) return true;
+  if (cleanPath.startsWith('/api/join/') && cleanPath.endsWith('/info')) return true;
+  // Static frontend assets (not /api/* and not /ws)
+  if (!cleanPath.startsWith('/api/') && cleanPath !== '/api' && cleanPath !== '/ws') {
+    return true;
+  }
+  return false;
+}
+
+function sanitizeContentDispositionName(name: string): string {
+  const base = path.basename(name || 'download');
+  return base.replace(/["\\\r\n\0]/g, '_');
+}
+
+function readServersListSync(): any[] {
+  try {
+    if (fs.existsSync(SERVERS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(SERVERS_FILE, 'utf8'));
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return [];
+}
+
+async function readServersList(): Promise<any[]> {
+  try {
+    if (fs.existsSync(SERVERS_FILE)) {
+      const parsed = JSON.parse(await fs.promises.readFile(SERVERS_FILE, 'utf8'));
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return [];
+}
+
+async function writeServersList(list: any[]): Promise<void> {
+  await fs.promises.mkdir(path.dirname(SERVERS_FILE), { recursive: true });
+  await fs.promises.writeFile(SERVERS_FILE, JSON.stringify(list, null, 2), 'utf8');
+}
+
+function resolveInitialServerConfig(): { serverDir: string; jarName: string; maxMemory: string } {
+  if (process.env.CRAFTSPHERE_SERVER_DIR) {
+    return {
+      serverDir: path.resolve(process.env.CRAFTSPHERE_SERVER_DIR),
+      jarName: 'server.jar',
+      maxMemory: '4G',
+    };
+  }
+
+  // Читаем активный сервер из servers.json ДО инициализации ServerManager
+  const savedServers = readServersListSync();
+  const active = savedServers.find((s: any) => s?.isCurrent) || savedServers[0];
+  if (active?.serverDir && typeof active.serverDir === 'string') {
+    try {
+      const validated = validateServerImportPath(active.serverDir);
+      const mem = active.maxMemoryMb ? `${Math.round(Number(active.maxMemoryMb))}M` : active.maxMemory || '4G';
+      return {
+        serverDir: validated,
+        jarName: typeof active.jarName === 'string' && active.jarName.trim() ? active.jarName.trim() : 'server.jar',
+        maxMemory: String(mem),
+      };
+    } catch {
+      // Fallback к стандартному поиску
+    }
+  }
+
   const candidates = [
     path.resolve(DATA_DIR, 'server'),
     path.resolve(process.cwd(), 'server'),
@@ -48,50 +184,50 @@ function resolveServerDir(): string {
   ];
   for (const c of candidates) {
     if (fs.existsSync(c) && fs.existsSync(path.join(c, 'server.properties'))) {
-      return c;
+      return { serverDir: c, jarName: 'server.jar', maxMemory: '4G' };
     }
   }
   for (const c of candidates) {
-    if (fs.existsSync(c)) return c;
+    if (fs.existsSync(c)) {
+      return { serverDir: c, jarName: 'server.jar', maxMemory: '4G' };
+    }
   }
-  return path.resolve(DATA_DIR, 'server');
+  return { serverDir: path.resolve(DATA_DIR, 'server'), jarName: 'server.jar', maxMemory: '4G' };
 }
 
-const serverDir = resolveServerDir();
-
-const serverManager = new ServerManager(serverDir);
+const initialConfig = resolveInitialServerConfig();
+const serverManager = new ServerManager(initialConfig.serverDir, initialConfig.jarName, initialConfig.maxMemory);
 const initialProps = serverManager.readProperties();
 const initialPort = Number(initialProps['server-port']) || 25565;
-const modAggregator = new ModAggregatorService(serverDir);
+const modAggregator = new ModAggregatorService(initialConfig.serverDir);
 const tunnelManager = new TunnelManager(initialPort);
 const vpnCatalogService = new VpnCatalogService();
-const paperMcService = new PaperMcService(serverDir);
-const fileManager = new FileManager(serverDir);
-const playerManager = new PlayerManager(serverDir, serverManager);
+const paperMcService = new PaperMcService(initialConfig.serverDir);
+const fileManager = new FileManager(initialConfig.serverDir);
+const playerManager = new PlayerManager(initialConfig.serverDir, serverManager);
 const autostartManager = new AutostartManager(DATA_DIR);
 
 const app = fastify({ logger: false });
 
 await app.register(cors, {
   origin: (origin, cb) => {
-    if (
-      !origin ||
-      origin === 'null' ||
-      origin === 'file://' ||
-      origin.startsWith('file:') ||
-      origin.startsWith('app:') ||
-      origin.startsWith('electron:') ||
-      origin.startsWith('vscode-file:') ||
-      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
-    ) {
+    if (isAllowedOrigin(origin)) {
       cb(null, true);
       return;
     }
-    cb(new Error('Origin not allowed'), false);
+    cb(null, false);
   },
-  credentials: true,
+  credentials: false,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin'],
+  allowedHeaders: [
+    'Content-Type',
+    'Authorization',
+    'X-CraftSphere-Token',
+    'x-curseforge-key',
+    'X-Requested-With',
+    'Accept',
+    'Origin',
+  ],
 });
 
 await app.register(multipart, {
@@ -102,10 +238,43 @@ await app.register(multipart, {
 
 await app.register(fastifyWebsocket);
 
+// Глобальная проверка Origin и per-session токена для всех приватных/мутирующих REST и WS эндпоинтов
+app.addHook('onRequest', async (req, reply) => {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+  const urlPath = (req.raw.url || '/').split('?')[0];
+
+  if (urlPath === '/ws') {
+    if (origin && !isAllowedOrigin(origin)) {
+      return reply.code(403).send({ success: false, message: 'Origin not allowed for WebSocket' });
+    }
+    const qToken = (req.query as { token?: string } | undefined)?.token;
+    const token = extractAuthToken(req.headers, qToken);
+    if (!timingSafeMatch(token)) {
+      return reply.code(401).send({ success: false, message: 'Unauthorized WebSocket handshake' });
+    }
+    return;
+  }
+
+  if (origin && !isAllowedOrigin(origin) && (urlPath.startsWith('/api/') || urlPath === '/api')) {
+    if (!isPublicRoute(req.method, urlPath)) {
+      return reply.code(403).send({ success: false, message: 'Origin not allowed' });
+    }
+  }
+
+  if (isPublicRoute(req.method, urlPath)) {
+    return;
+  }
+
+  const token = extractAuthToken(req.headers);
+  if (!timingSafeMatch(token)) {
+    return reply.code(401).send({ success: false, message: 'Unauthorized: missing or invalid X-CraftSphere-Token' });
+  }
+});
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Локализация путей для раздачи UI без графической оболочки (Headless Web UI)
+// Локализация путей для раздачи UI без графической оболочки (Headless Web UI) или Electron prod
 const candidateStaticDirs = [
   path.resolve(process.cwd(), 'packages/frontend/dist'),
   path.resolve(process.cwd(), 'frontend/dist'),
@@ -121,10 +290,10 @@ if (frontendStaticDir) {
   });
 }
 
-// Health check endpoint
+// Health check endpoint (публичный, без секретов)
 app.get('/api/health', async () => ({
   status: 'ok',
-  version: '1.0.0',
+  version: APP_VERSION,
   mode: process.env.HEADLESS === '1' ? 'headless' : 'standard',
   timestamp: Date.now(),
 }));
@@ -143,6 +312,22 @@ function isPortResponding(port: number): Promise<boolean> {
   });
 }
 
+function getActiveServerDir(): string {
+  return serverManager.getServerDir();
+}
+
+function switchActiveServer(targetDir: string, jarName?: string, port?: number, maxMemory?: string): void {
+  serverManager.switchServerDir(targetDir, jarName);
+  if (maxMemory) {
+    serverManager.setMaxMemory(maxMemory);
+  }
+  fileManager.setServerDir(targetDir);
+  modAggregator.setServerDir(targetDir);
+  playerManager.setServerDir(targetDir);
+  paperMcService.setServerDir(targetDir);
+  tunnelManager.setPort(port || Number(serverManager.readProperties()['server-port']) || 25565);
+}
+
 // ==================== REST API ENDPOINTS ====================
 
 app.get('/api/server/state', async (): Promise<ServerFullState> => {
@@ -157,47 +342,49 @@ app.get('/api/server/state', async (): Promise<ServerFullState> => {
   const localAddress = port === 25565 ? 'localhost' : `localhost:${port}`;
   const lanAddress = `${lanIp}:${port}`;
   const onlineMode = serverManager.getOnlineMode();
+  const detectedSoftware = serverManager.detectSoftware();
+  const detectedVersion = serverManager.getVersion();
+  const autostartCfg = autostartManager.getAutostartConfig();
 
-  const serversFile = path.resolve(DATA_DIR, 'servers.json');
+  const parsedServers = await readServersList();
+  let currentServerId = 'srv-1';
   let serversList: ServerFullState['servers'] = [
     {
       id: 'srv-1',
       name: 'Основной мир (Vanilla+)',
-      software: serverManager.detectSoftware(),
-      version: serverManager.getVersion(),
+      software: detectedSoftware,
+      version: detectedVersion,
       port,
-      autoStart: false,
+      maxMemoryMb: parseMemoryMb(serverManager.getMaxMemory()),
+      autoStart: autostartCfg.enabled && autostartCfg.serverIds.includes('srv-1'),
       lastPlayed: 'Сегодня',
       isCurrent: true,
     },
   ];
-  let currentServerId = 'srv-1';
-  if (fs.existsSync(serversFile)) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(serversFile, 'utf8'));
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const active = parsed.find((s: any) => s.isCurrent) || parsed[0];
-        currentServerId = active.id;
-        serversList = parsed.map((s: any) => ({
-          ...s,
-          software: s.id === currentServerId ? serverManager.detectSoftware() : s.software,
-          version: s.id === currentServerId ? serverManager.getVersion() : s.version,
-          port: s.id === currentServerId ? port : s.port,
-          isCurrent: s.id === currentServerId,
-        }));
-      }
-    } catch {}
+
+  if (parsedServers.length > 0) {
+    const active = parsedServers.find((s: any) => s.isCurrent) || parsedServers[0];
+    currentServerId = active.id;
+    serversList = parsedServers.map((s: any) => ({
+      ...s,
+      software: s.id === currentServerId ? detectedSoftware : s.software,
+      version: s.id === currentServerId ? detectedVersion : s.version,
+      port: s.id === currentServerId ? port : s.port,
+      maxMemoryMb: s.id === currentServerId ? parseMemoryMb(serverManager.getMaxMemory()) : s.maxMemoryMb,
+      autoStart: autostartCfg.enabled && autostartCfg.serverIds.includes(s.id),
+      isCurrent: s.id === currentServerId,
+    }));
   }
 
   return {
     currentServerId,
     servers: serversList,
-    autoStart: false,
+    autoStart: Boolean(autostartCfg.enabled),
     status: serverManager.getStatus(),
     metrics: serverManager.getMetrics(),
-    software: serverManager.detectSoftware(),
-    version: serverManager.getVersion(),
-    ip: tunnelStatus.publicAddress.split(':')[0] || '127.0.0.1',
+    software: detectedSoftware,
+    version: detectedVersion,
+    ip: (tunnelStatus.publicAddress || '').split(':')[0] || '127.0.0.1',
     port,
     tunnel: tunnelStatus,
     playersOnline: serverManager.getOnlinePlayers(),
@@ -215,7 +402,7 @@ app.post('/api/server/start', async () => serverManager.start());
 app.post('/api/server/stop', async () => serverManager.stop());
 app.post('/api/server/restart', async () => serverManager.restart());
 app.post('/api/server/kill', async () => {
-  serverManager.kill();
+  await serverManager.kill();
   return { success: true, message: 'Процесс принудительно остановлен.' };
 });
 
@@ -226,10 +413,45 @@ app.post('/api/server/command', async (req) => {
   return { success: ok };
 });
 
+// Реальное сохранение выделенной памяти сервера (в craftsphere-server.json и servers.json)
+app.post('/api/server/memory', async (req, reply) => {
+  const body = (req.body as { maxMemory?: string; maxMemoryMb?: number }) || {};
+  const memMb =
+    typeof body.maxMemoryMb === 'number' && Number.isFinite(body.maxMemoryMb)
+      ? Math.round(body.maxMemoryMb)
+      : body.maxMemory
+        ? parseMemoryMb(body.maxMemory)
+        : NaN;
+
+  if (!Number.isFinite(memMb) || memMb < 512 || memMb > 65536) {
+    return reply.status(400).send({
+      success: false,
+      message: 'Укажите корректный объём памяти от 512 МБ до 65536 МБ.',
+    });
+  }
+
+  const normalizedFlag = `${memMb}M`;
+  serverManager.setMaxMemory(normalizedFlag);
+  serverManager.writeMetadata({ maxMemoryMb: memMb } as any);
+
+  const list = await readServersList();
+  if (list.length > 0) {
+    const updated = list.map((s: any) => (s.isCurrent ? { ...s, maxMemoryMb: memMb } : s));
+    await writeServersList(updated);
+  }
+
+  return {
+    success: true,
+    maxMemoryMb: memMb,
+    maxMemory: normalizedFlag,
+    message: `Выделенная память сервера обновлена: ${memMb} МБ (применится при следующем запуске).`,
+  };
+});
+
 app.get('/api/server/properties', async () => serverManager.readProperties());
-app.post('/api/server/properties', async (req) => {
+app.post('/api/server/properties', async (req, reply) => {
   const body = req.body as Record<string, any>;
-  if (!body) return { success: false, message: 'Свойства не переданы.' };
+  if (!body) return reply.status(400).send({ success: false, message: 'Свойства не переданы.' });
   const merged = { ...serverManager.readProperties(), ...body };
   serverManager.writeProperties(merged);
   const updatedProps = serverManager.readProperties();
@@ -263,11 +485,9 @@ app.post('/api/players/:type', async (req) => {
   if (!name || !PLAYER_NAME_REGEX.test(name)) {
     return { success: false, message: 'Некорректное имя игрока (разрешены a-z, 0-9, _, длина 2-16).' };
   }
-
   if (type !== 'ops' && type !== 'whitelist' && type !== 'banned') {
     return { success: false, message: 'Неизвестный тип списка.' };
   }
-
   const ok = await playerManager.addPlayer(type, name);
   return { success: ok };
 });
@@ -277,11 +497,9 @@ app.delete('/api/players/:type/:name', async (req) => {
   if (!name || !PLAYER_NAME_REGEX.test(name)) {
     return { success: false, message: 'Некорректное имя игрока.' };
   }
-
   if (type !== 'ops' && type !== 'whitelist' && type !== 'banned') {
     return { success: false, message: 'Неизвестный тип списка.' };
   }
-
   const ok = await playerManager.removePlayer(type, name);
   return { success: ok };
 });
@@ -368,11 +586,11 @@ app.get('/api/mods/search', async (req) => {
     offset?: string;
     gameVersion?: string;
     source?: string;
-    curseforgeApiKey?: string;
   };
-  const headerCfKey = (req.headers['x-curseforge-key'] as string | undefined) || query.curseforgeApiKey;
-  if (headerCfKey !== undefined) {
-    modAggregator.setCurseforgeApiKey(headerCfKey);
+  // API-ключ CurseForge принимается ТОЛЬКО из заголовка (не из query string!)
+  const headerCfKey = req.headers['x-curseforge-key'];
+  if (typeof headerCfKey === 'string' && headerCfKey.trim()) {
+    modAggregator.setCurseforgeApiKey(headerCfKey.trim());
   }
   const searchTerm = query.q || query.query || '';
   const projectType = query.type || 'all';
@@ -381,7 +599,7 @@ app.get('/api/mods/search', async (req) => {
   const sort = query.sort || 'popular';
   const source = query.source || 'all';
   const gameVersion = query.gameVersion;
-  const result = await modAggregator.search({
+  return modAggregator.search({
     query: searchTerm,
     gameVersion,
     loader: query.loader,
@@ -391,7 +609,6 @@ app.get('/api/mods/search', async (req) => {
     limit,
     offset,
   });
-  return result;
 });
 
 app.get('/api/mods/installed', async () => {
@@ -499,8 +716,8 @@ app.post('/api/tunnel/zerotier/join', async (req, reply) => {
     });
   }
   try {
-    const net = await tunnelManager.joinZeroTierNetwork(body.networkId.trim());
-    return { success: true, network: net };
+    const netInfo = await tunnelManager.joinZeroTierNetwork(body.networkId.trim());
+    return { success: true, network: netInfo };
   } catch (err: any) {
     return reply.status(500).send({
       success: false,
@@ -517,16 +734,16 @@ app.post('/api/tunnel/zerotier/leave', async (req, reply) => {
       message: 'Идентификатор сети (networkId) обязателен и должен состоять из 16 hex-символов.',
     });
   }
-  const result = await tunnelManager.leaveZeroTierNetwork(body.networkId.trim());
-  return result;
+  return tunnelManager.leaveZeroTierNetwork(body.networkId.trim());
 });
+
 app.post('/api/tunnel/room/regenerate', async () => {
   tunnelManager.regenerateRoomCode();
   return tunnelManager.getStatus();
 });
 
 function getServerModsManifest() {
-  const modsPath = path.join(serverDir, 'mods');
+  const modsPath = path.join(getActiveServerDir(), 'mods');
   const mods: Array<{ name: string; size: number }> = [];
   if (fs.existsSync(modsPath) && fs.statSync(modsPath).isDirectory()) {
     try {
@@ -552,13 +769,23 @@ app.get('/api/server/mods-manifest', async () => {
 
 app.get('/api/server/mods/download/:filename', async (req, reply) => {
   const { filename } = req.params as { filename: string };
-  const safeName = path.basename(filename);
-  const filePath = path.join(serverDir, 'mods', safeName);
-  if (!fs.existsSync(filePath)) {
+  const safeName = path.basename(filename || '');
+  if (!safeName.toLowerCase().endsWith('.jar')) {
+    return reply.status(400).send({ success: false, message: 'Разрешено скачивание только .jar файлов' });
+  }
+  const modsDir = path.join(getActiveServerDir(), 'mods');
+  const filePath = path.join(modsDir, safeName);
+  if (!fs.existsSync(modsDir) || !fs.existsSync(filePath)) {
     return reply.status(404).send({ success: false, message: 'Файл мода не найден' });
   }
-  const stream = fs.createReadStream(filePath);
-  reply.header('Content-Disposition', `attachment; filename="${safeName}"`);
+  const realModsDir = fs.realpathSync(modsDir);
+  const realFilePath = fs.realpathSync(filePath);
+  const rel = path.relative(realModsDir, realFilePath);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    return reply.status(403).send({ success: false, message: 'Доступ запрещен' });
+  }
+  const stream = fs.createReadStream(realFilePath);
+  reply.header('Content-Disposition', `attachment; filename="${sanitizeContentDispositionName(safeName)}"`);
   reply.header('Content-Type', 'application/java-archive');
   return reply.send(stream);
 });
@@ -640,9 +867,7 @@ app.post('/api/tunnel/room/join', async (req, reply) => {
           };
         }
       }
-    } catch {
-      // Relay unreachable or room not found
-    }
+    } catch {}
   }
 
   return reply.status(404).send({
@@ -653,180 +878,142 @@ app.post('/api/tunnel/room/join', async (req, reply) => {
   });
 });
 
-const SETTINGS_FILE = path.resolve(DATA_DIR, 'app-settings.json');
-function readAppSettings(): Record<string, any> {
+let cachedAppSettings: Record<string, any> | null = null;
+function readAppSettingsSync(): Record<string, any> {
+  if (cachedAppSettings) return cachedAppSettings;
   try {
     if (fs.existsSync(SETTINGS_FILE)) {
-      return JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+      cachedAppSettings = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+      return cachedAppSettings || {};
     }
   } catch {}
-  return {};
+  cachedAppSettings = {};
+  return cachedAppSettings;
 }
-const initialAppSettings = readAppSettings();
-if (typeof initialAppSettings.curseforgeApiKey === 'string') {
+
+async function saveAppSettings(next: Record<string, any>): Promise<void> {
+  cachedAppSettings = next;
+  await fs.promises.mkdir(path.dirname(SETTINGS_FILE), { recursive: true });
+  await fs.promises.writeFile(SETTINGS_FILE, JSON.stringify(next, null, 2), 'utf8');
+}
+
+function maskSettings(raw: Record<string, any>): Record<string, any> {
+  const hasKey = typeof raw.curseforgeApiKey === 'string' && raw.curseforgeApiKey.trim().length > 0;
+  return {
+    ...raw,
+    curseforgeApiKey: '',
+    hasCurseforgeApiKey: hasKey,
+  };
+}
+
+const initialAppSettings = readAppSettingsSync();
+if (typeof initialAppSettings.curseforgeApiKey === 'string' && initialAppSettings.curseforgeApiKey.trim()) {
   modAggregator.setCurseforgeApiKey(initialAppSettings.curseforgeApiKey);
 }
 
 app.get('/api/settings', async () => {
-  return readAppSettings();
+  return maskSettings(readAppSettingsSync());
 });
 
 app.post('/api/settings', async (req) => {
   const body = (req.body as Record<string, any>) || {};
-  const merged = { ...readAppSettings(), ...body };
-  try {
-    fs.writeFileSync(SETTINGS_FILE, JSON.stringify(merged, null, 2), 'utf8');
-  } catch {}
-  if (typeof merged.curseforgeApiKey === 'string') {
-    modAggregator.setCurseforgeApiKey(merged.curseforgeApiKey);
+  const existing = readAppSettingsSync();
+  const merged: Record<string, any> = { ...existing, ...body };
+  delete merged.hasCurseforgeApiKey;
+  delete merged.clearCurseforgeApiKey;
+
+  if (body.clearCurseforgeApiKey === true) {
+    merged.curseforgeApiKey = '';
+  } else if (typeof body.curseforgeApiKey === 'string' && body.curseforgeApiKey.trim().length > 0) {
+    merged.curseforgeApiKey = body.curseforgeApiKey.trim();
+  } else {
+    merged.curseforgeApiKey = existing.curseforgeApiKey || '';
   }
-  return { success: true, settings: merged };
+
+  await saveAppSettings(merged);
+  modAggregator.setCurseforgeApiKey(merged.curseforgeApiKey || '');
+  return { success: true, settings: maskSettings(merged) };
 });
 
-const APP_VERSION = '1.4.0';
-const GITHUB_UPDATE_REPO = 'kotpers67-spec/craft-sphere';
-
-function compareVersions(a: string, b: string): number {
-  const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-  const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const va = pa[i] || 0;
-    const vb = pb[i] || 0;
-    if (va > vb) return 1;
-    if (va < vb) return -1;
-  }
-  return 0;
-}
-
 app.get('/api/app/update/check', async () => {
-  const settings = readAppSettings();
-  const autoUpdate = settings.autoUpdate !== false;
+  const autoUpdate = readAppSettingsSync().autoUpdate !== false;
   try {
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_UPDATE_REPO}/releases/latest`, {
-      headers: {
-        'User-Agent': `CraftSphere/${APP_VERSION}`,
-        Accept: 'application/vnd.github+json',
-      },
-    });
-    if (!res.ok) {
-      return {
-        success: false,
-        currentVersion: APP_VERSION,
-        autoUpdate,
-        updateAvailable: false,
-        message: `Не удалось проверить обновления (HTTP ${res.status}).`,
-      };
-    }
-    const data = (await res.json()) as {
-      tag_name?: string;
-      html_url?: string;
-      body?: string;
-      assets?: Array<{ name: string; browser_download_url: string }>;
-    };
-    const latestVersion = (data.tag_name || APP_VERSION).replace(/^v/i, '');
-    const updateAvailable = compareVersions(latestVersion, APP_VERSION) > 0;
-    const exeAsset =
-      data.assets?.find((a) => /CraftSphere-Setup-.*\.exe$/i.test(a.name)) ||
-      data.assets?.find((a) => /\.exe$/i.test(a.name));
-
+    const { version, asset } = await inspectLatest();
+    const newer = compareVersions(version, APP_VERSION) > 0;
+    const updateAvailable = newer && !!asset;
     return {
-      success: true,
+      success: !newer || !!asset,
       currentVersion: APP_VERSION,
-      latestVersion,
+      latestVersion: version,
       updateAvailable,
       autoUpdate,
-      releaseUrl: data.html_url || `https://github.com/${GITHUB_UPDATE_REPO}/releases`,
-      downloadUrl: exeAsset?.browser_download_url || '',
-      assetName: exeAsset?.name || `CraftSphere-Setup-${latestVersion}.exe`,
-      releaseNotes: data.body || '',
+      releaseUrl: 'https://github.com/' + UPDATE_REPO + '/releases',
+      assetName: asset?.name,
+      token: updateAvailable && asset ? issueToken(asset) : undefined,
+      message: newer && !asset ? 'Official installer SHA-256 is missing or metadata is invalid.' : undefined,
     };
-  } catch (err: any) {
+  } catch {
     return {
       success: false,
       currentVersion: APP_VERSION,
       autoUpdate,
       updateAvailable: false,
-      message: err?.message || 'Ошибка сети при проверке обновлений.',
+      message: 'Could not verify official GitHub release.',
     };
   }
 });
 
 app.post('/api/app/update/install', async (req, reply) => {
-  const body = (req.body as { downloadUrl?: string; assetName?: string }) || {};
-  if (!body.downloadUrl || !body.downloadUrl.startsWith('https://')) {
-    return reply.status(400).send({ success: false, message: 'Некорректная ссылка на обновление.' });
+  const asset = consumeToken(req.body);
+  if (!asset) {
+    return reply.status(400).send({ success: false, message: 'Confirm the verified update in settings and check again.' });
   }
   try {
-    const res = await fetch(body.downloadUrl, {
-      headers: { 'User-Agent': `CraftSphere/${APP_VERSION}` },
-    });
-    if (!res.ok) {
-      return reply.status(502).send({ success: false, message: `Ошибка скачивания (HTTP ${res.status}).` });
+    const latest = await inspectLatest();
+    if (
+      compareVersions(latest.version, APP_VERSION) <= 0 ||
+      !latest.asset ||
+      latest.asset.url !== asset.url ||
+      latest.asset.digest !== asset.digest ||
+      latest.asset.size !== asset.size
+    ) {
+      throw Error('Release changed');
     }
-    const { default: os } = await import('node:os');
-    const safeName = path.basename(body.assetName || 'CraftSphere-Setup-update.exe').replace(/[^a-zA-Z0-9._-]/g, '_');
-    const outPath = path.join(os.tmpdir(), safeName);
-    const arrBuf = await res.arrayBuffer();
-    fs.writeFileSync(outPath, Buffer.from(arrBuf));
-
-    const { spawn } = await import('node:child_process');
-    const child = spawn(outPath, [], { detached: true, stdio: 'ignore' });
+    const installerPath = await downloadVerified(asset);
+    const child = spawn(installerPath, [], { detached: true, stdio: 'ignore', shell: false });
+    await new Promise<void>((resolve, reject) => {
+      child.once('spawn', resolve);
+      child.once('error', reject);
+    });
     child.unref();
-    return { success: true, installerPath: outPath, message: 'Установщик обновления запущен.' };
-  } catch (err: any) {
-    return reply.status(500).send({ success: false, message: err?.message || 'Не удалось установить обновление.' });
+    return { success: true, installerPath, message: 'Verified installer started.' };
+  } catch {
+    return reply.status(502).send({ success: false, message: 'Official installer verification or launch failed.' });
   }
 });
 
 // ==================== OPENGRAPH BANNER & JOIN GATEWAY ====================
 await app.register(joinRoutes, { serverManager, tunnelManager });
 
-app.get('/api/og', async (req, reply) => {
-  const currentCode = tunnelManager.getRoomCode() || 'CRAFT-01';
-  const query = req.query as {
-    version?: string;
-    network?: string;
-    security?: string;
-    motd?: string;
-    status?: string;
-  };
-
-  const detectedSoftware = serverManager.detectSoftware();
-  const detectedVersion = serverManager.getVersion();
-  const defaultVersion = detectedSoftware && detectedVersion
-    ? `${detectedSoftware.charAt(0).toUpperCase() + detectedSoftware.slice(1)} ${detectedVersion}`
-    : 'Paper 1.20.4';
-
-  const svg = generateOgBannerSvg({
-    code: sanitizeRoomCode(currentCode),
-    serverVersion: query.version || defaultVersion,
-    networkMode: query.network || 'P2P Mesh / ByeDPI',
-    security: query.security || 'Защита P2P',
-    motd: query.motd || (serverManager.readProperties()['motd'] as string) || 'CraftSphere Server',
-    statusText: query.status || (serverManager.getStatus() === 'online' ? 'СЕРВЕР ОНЛАЙН' : 'СЕТЬ АКТИВНА'),
-  });
-
-  reply.header('Content-Type', 'image/svg+xml; charset=utf-8');
-  reply.header('Cache-Control', 'public, max-age=300, s-maxage=3600');
-  return reply.send(svg);
-});
-
 // ==================== MINECRAFT CHUNK-LOADER BOTS API ====================
 
 app.get('/api/bots', async () => {
   return {
     success: true,
-    bots: botService.listBots(),
+    bots: await botService.syncFromRust(),
   };
 });
 
 app.post('/api/bots/spawn', async (req, reply) => {
   const body = req.body as {
     username?: string;
+    name?: string;
     x?: number;
     y?: number;
     z?: number;
     dimension?: string;
+    accessToken?: string;
+    stayOnline?: boolean;
   };
 
   try {
@@ -835,13 +1022,16 @@ app.post('/api/bots/spawn', async (req, reply) => {
     const port = Number.isInteger(rawPort) && rawPort >= 1 && rawPort <= 65535 ? rawPort : 25565;
 
     const bot = await botService.spawnBot({
-      username: body?.username,
+      username: body?.username || body?.name,
       x: body?.x,
       y: body?.y,
       z: body?.z,
       dimension: body?.dimension,
       host: '127.0.0.1',
       port,
+      gameVersion: serverManager.getVersion(),
+      accessToken: body?.accessToken,
+      stayOnline: body?.stayOnline,
     });
     return { success: true, bot };
   } catch (err: any) {
@@ -877,6 +1067,20 @@ app.post('/api/bots/:id/teleport', async (req, reply) => {
   }
 });
 
+app.post('/api/bots/:id/chat', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  const body = req.body as { message?: string };
+  if (!body?.message || !body.message.trim()) {
+    return reply.status(400).send({ success: false, message: 'Сообщение не может быть пустым.' });
+  }
+  try {
+    const result = await botService.sendChat(id, body.message.trim());
+    return { success: true, ...result };
+  } catch (err: any) {
+    return reply.status(400).send({ success: false, message: err?.message || 'Ошибка отправки сообщения' });
+  }
+});
+
 app.delete('/api/bots/:id', async (req, reply) => {
   const { id } = req.params as { id: string };
   const ok = await botService.stopBot(id);
@@ -889,7 +1093,7 @@ app.delete('/api/bots/:id', async (req, reply) => {
 app.get('/api/bots/:id/pov', async (req, reply) => {
   const { id } = req.params as { id: string };
   try {
-    const pov = botService.getBotPov(id);
+    const pov = await botService.getBotPov(id);
     return { success: true, ...pov };
   } catch (err: any) {
     return reply.status(404).send({ success: false, message: err?.message || 'Бот не найден' });
@@ -900,10 +1104,10 @@ app.post('/api/bots/:id/control', async (req, reply) => {
   const { id } = req.params as { id: string };
   const body = (req.body as BotControlPayload) || {};
   try {
-    const bot = botService.controlBot(id, body);
+    const bot = await botService.controlBot(id, body);
     return { success: true, bot };
   } catch (err: any) {
-    return reply.status(404).send({ success: false, message: err?.message || 'Бот не найден' });
+    return reply.status(400).send({ success: false, message: err?.message || 'Ошибка управления ботом' });
   }
 });
 
@@ -918,7 +1122,7 @@ app.post('/api/bots/:id/lock', async (req, reply) => {
     pitch?: number;
   }) || {};
   try {
-    const bot = botService.lockBot(id, {
+    const bot = await botService.lockBot(id, {
       locked: Boolean(body.locked),
       x: body.x,
       y: body.y,
@@ -1005,6 +1209,7 @@ function isFileSecurityError(err: unknown): boolean {
     msg.includes('Доступ запрещен') ||
     msg.includes('безопасности') ||
     msg.includes('запрещена') ||
+    msg.includes('запрещён') ||
     msg.includes('Некорректное имя файла') ||
     msg.includes('Недопустимое расширение') ||
     msg.includes('Path Traversal')
@@ -1059,18 +1264,18 @@ app.post('/api/files/save', async (req, reply) => {
 
 app.post('/api/files/upload', async (req, reply) => {
   try {
-    let targetPath = (req.query as { targetPath?: string; path?: string })?.targetPath || (req.query as { targetPath?: string; path?: string })?.path || '';
+    const queryParams = req.query as { targetPath?: string; path?: string };
+    const targetPath = (queryParams?.targetPath || queryParams?.path || '').trim();
     const savedEntries: FileEntry[] = [];
+    let fieldTargetPath = targetPath;
 
     const parts = req.parts();
     for await (const part of parts) {
       if (part.type === 'file') {
-        const entry = await fileManager.saveUploadedStream(targetPath, part.filename, part.file);
+        const entry = await fileManager.saveUploadedStream(fieldTargetPath, part.filename, part.file);
         savedEntries.push(entry);
-      } else {
-        if (part.fieldname === 'targetPath' || part.fieldname === 'path') {
-          targetPath = (part.value as string) || targetPath;
-        }
+      } else if ((part.fieldname === 'targetPath' || part.fieldname === 'path') && !targetPath) {
+        fieldTargetPath = String(part.value || '').trim();
       }
     }
 
@@ -1090,10 +1295,79 @@ app.post('/api/files/upload', async (req, reply) => {
   }
 });
 
+// ==================== WORLDS & BACKUPS ====================
+
 app.get('/api/worlds', async () => {
   const props = serverManager.readProperties();
   const currentWorld = (props['level-name'] as string) || 'world';
   return fileManager.listWorlds(currentWorld);
+});
+
+app.post('/api/worlds', async (req, reply) => {
+  const body = (req.body as CreateWorldPayload) || ({} as CreateWorldPayload);
+  const setActive = body.setActive !== false;
+  if (setActive && serverManager.getStatus() !== 'offline') {
+    return reply.status(409).send({
+      success: false,
+      message: 'Остановите сервер перед созданием и активацией нового мира.',
+    });
+  }
+  try {
+    const world = await fileManager.createWorld({
+      name: body.name,
+      seed: body.seed,
+      generator: body.generator,
+      hardcore: body.hardcore,
+      setActive,
+    });
+    if (setActive) {
+      const props = serverManager.readProperties();
+      props['level-name'] = world.name;
+      props['level-seed'] = body.seed ? String(body.seed).trim() : '';
+      props['hardcore'] = Boolean(body.hardcore);
+      props['level-type'] =
+        body.generator === 'flat'
+          ? 'minecraft:flat'
+          : body.generator === 'largeBiomes'
+            ? 'minecraft:large_biomes'
+            : body.generator === 'amplified'
+              ? 'minecraft:amplified'
+              : 'minecraft:normal';
+      serverManager.writeProperties(props);
+    }
+    return {
+      success: true,
+      world,
+      requiresRestart: setActive,
+      message: `Мир "${world.name}" успешно создан${setActive ? ' и выбран активным.' : '.'}`,
+    };
+  } catch (err: any) {
+    const status = isFileSecurityError(err) ? 403 : 400;
+    return reply.status(status).send({
+      success: false,
+      message: err?.message || 'Ошибка создания мира',
+    });
+  }
+});
+
+app.get('/api/worlds/:name/download', async (req, reply) => {
+  const { name } = req.params as { name: string };
+  try {
+    const exported = await fileManager.exportWorldToTempZip(name);
+    const stream = fs.createReadStream(exported.filePath);
+    reply.raw.once('close', () => {
+      void exported.cleanup();
+    });
+    stream.once('error', () => {
+      void exported.cleanup();
+    });
+    reply.header('Content-Disposition', `attachment; filename="${sanitizeContentDispositionName(exported.fileName)}"`);
+    reply.type('application/zip');
+    return reply.send(stream);
+  } catch (err: any) {
+    const status = isFileSecurityError(err) ? 403 : err?.message?.includes('не найден') ? 404 : 500;
+    return reply.status(status).send({ success: false, message: err?.message || 'Ошибка экспорта мира' });
+  }
 });
 
 app.get('/api/backups', async () => fileManager.listBackups());
@@ -1106,50 +1380,69 @@ app.get('/api/backups/:id/download', async (req, reply) => {
     if (!target) {
       return reply.status(404).send({ success: false, message: 'Бэкап не найден' });
     }
-    const backupsDir = path.join(serverManager.getServerDir(), 'backups');
+    const backupsDir = path.join(getActiveServerDir(), 'backups');
     const filePath = path.join(backupsDir, path.basename(target.fileName));
-    if (!fs.existsSync(filePath)) {
+    if (!fs.existsSync(backupsDir) || !fs.existsSync(filePath)) {
       return reply.status(404).send({ success: false, message: 'Файл бэкапа не найден' });
     }
-    reply.header('Content-Disposition', `attachment; filename="${path.basename(target.fileName)}"`);
+    const realBackupsDir = fs.realpathSync(backupsDir);
+    const realFilePath = fs.realpathSync(filePath);
+    const rel = path.relative(realBackupsDir, realFilePath);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) {
+      return reply.status(403).send({ success: false, message: 'Доступ запрещен' });
+    }
+    reply.header('Content-Disposition', `attachment; filename="${sanitizeContentDispositionName(target.fileName)}"`);
     reply.type('application/zip');
-    return fs.createReadStream(filePath);
+    return fs.createReadStream(realFilePath);
   } catch (err: any) {
     return reply.status(500).send({ success: false, message: err?.message || 'Ошибка скачивания бэкапа' });
   }
 });
 
-app.get('/api/worlds/:name/download', async (req, reply) => {
-  const { name } = req.params as { name: string };
-  try {
-    const safeName = path.basename(name);
-    const worldDir = path.join(serverManager.getServerDir(), safeName);
-    if (!fs.existsSync(worldDir) || !fs.statSync(worldDir).isDirectory()) {
-      return reply.status(404).send({ success: false, message: 'Мир не найден' });
-    }
-    const backupsDir = path.join(serverManager.getServerDir(), 'backups');
-    await fs.promises.mkdir(backupsDir, { recursive: true });
-    const backup = await fileManager.createBackup(safeName, `Экспорт мира ${safeName}`);
-    const archivePath = path.join(backupsDir, path.basename(backup.fileName));
-    reply.header('Content-Disposition', `attachment; filename="${safeName}.zip"`);
-    reply.type('application/zip');
-    return fs.createReadStream(archivePath);
-  } catch (err: any) {
-    return reply.status(500).send({ success: false, message: err?.message || 'Ошибка экспорта мира' });
-  }
-});
-
 app.post('/api/backups', async (req, reply) => {
-  const body = (req.body as { comment?: string; worldName?: string }) || {};
+  const body = (req.body as { comment?: string; worldName?: string; backupType?: BackupType }) || {};
   try {
     const props = serverManager.readProperties();
     const currentWorld = body.worldName || (props['level-name'] as string) || 'world';
-    return await fileManager.createBackup(currentWorld, body.comment);
+    const bType: BackupType =
+      body.backupType === 'full' || body.backupType === 'configs_only' || body.backupType === 'world_only'
+        ? body.backupType
+        : 'world_only';
+    return await fileManager.createBackup(currentWorld, body.comment, bType);
   } catch (err: any) {
-    const status = isFileSecurityError(err) ? 403 : 500;
+    const status = isFileSecurityError(err) ? 403 : 400;
     return reply.status(status).send({ success: false, message: err?.message || 'Ошибка создания резервной копии' });
   }
 });
+
+app.post('/api/backups/:id/restore', async (req, reply) => {
+  if (serverManager.getStatus() !== 'offline') {
+    return reply.status(409).send({
+      success: false,
+      message: 'Остановите сервер перед восстановлением из резервной копии.',
+    });
+  }
+  const { id } = req.params as { id: string };
+  try {
+    const props = serverManager.readProperties();
+    const currentWorld = (props['level-name'] as string) || 'world';
+    const restored = await fileManager.restoreBackup(id, currentWorld);
+    return {
+      success: true,
+      backupId: restored.backupId,
+      restoredFiles: restored.restoredFiles,
+      message: `Резервная копия "${restored.backupId}" успешно восстановлена (${restored.restoredFiles} файлов → ${restored.restoredTarget}).`,
+    };
+  } catch (err: any) {
+    const status = isFileSecurityError(err) ? 403 : err?.message?.includes('не найден') ? 404 : 400;
+    return reply.status(status).send({
+      success: false,
+      message: err?.message || 'Ошибка восстановления бэкапа',
+    });
+  }
+});
+
+// ==================== CORES & SYSTEM ====================
 
 app.get('/api/cores', async (req) => {
   const query = req.query as { software?: ServerSoftwareType };
@@ -1188,12 +1481,11 @@ app.get('/api/system/java', async (req) => {
   const gameVersion = query?.version || serverManager.getVersion();
   const requiredVersion = getRequiredJavaVersion(gameVersion);
   const exec = resolveJavaExecutable(requiredVersion);
-  const compatible = exec.found && exec.detectedVersion === requiredVersion;
   return {
     gameVersion,
     requiredVersion,
     found: exec.found,
-    compatible,
+    compatible: exec.compatible,
     detectedVersion: exec.detectedVersion,
     path: exec.path,
   };
@@ -1220,8 +1512,8 @@ const handleScanFolder = async (req: any, reply: any) => {
     const info = await ServerScanner.scanDirectory(targetDir);
     return { success: true, server: info };
   } catch (err: any) {
-    const isSecurityError = err?.message?.includes('Доступ запрещен') || err?.message?.includes('безопасности');
-    return reply.status(isSecurityError ? 403 : 400).send({ success: false, message: err?.message || 'Ошибка сканирования' });
+    const isSec = isFileSecurityError(err);
+    return reply.status(isSec ? 403 : 400).send({ success: false, message: err?.message || 'Ошибка сканирования' });
   }
 };
 
@@ -1249,30 +1541,15 @@ const handleImportFolder = async (req: any, reply: any) => {
       isCurrent: true,
     };
 
-    const serversFile = path.resolve(DATA_DIR, 'servers.json');
-    let serversList = [newServer];
-    if (fs.existsSync(serversFile)) {
-      try {
-        const existing = JSON.parse(fs.readFileSync(serversFile, 'utf8'));
-        if (Array.isArray(existing)) {
-          serversList = [...existing.map((s: any) => ({ ...s, isCurrent: false })), newServer];
-        }
-      } catch {}
-    }
-    fs.mkdirSync(path.dirname(serversFile), { recursive: true });
-    fs.writeFileSync(serversFile, JSON.stringify(serversList, null, 2), 'utf8');
+    const existing = await readServersList();
+    const serversList = [...existing.map((s: any) => ({ ...s, isCurrent: false })), newServer];
+    await writeServersList(serversList);
 
-    serverManager.switchServerDir(scanned.serverDir, scanned.jarName);
-    fileManager.setServerDir(scanned.serverDir);
-    modAggregator.setServerDir(scanned.serverDir);
-    playerManager.setServerDir(scanned.serverDir);
-    paperMcService.setServerDir(scanned.serverDir);
-    tunnelManager.setPort(scanned.port || Number(serverManager.readProperties()['server-port']) || 25565);
-
+    switchActiveServer(scanned.serverDir, scanned.jarName, scanned.port);
     return { success: true, server: newServer };
   } catch (err: any) {
-    const isSecurityError = err?.message?.includes('Доступ запрещен') || err?.message?.includes('безопасности');
-    return reply.status(isSecurityError ? 403 : 400).send({ success: false, message: err?.message || 'Ошибка импорта сервера' });
+    const isSec = isFileSecurityError(err);
+    return reply.status(isSec ? 403 : 400).send({ success: false, message: err?.message || 'Ошибка импорта сервера' });
   }
 };
 
@@ -1280,47 +1557,26 @@ app.post('/api/servers/import', handleImportFolder);
 app.post('/api/server/import', handleImportFolder);
 
 app.get('/api/servers', async () => {
-  const serversFile = path.resolve(DATA_DIR, 'servers.json');
-  if (fs.existsSync(serversFile)) {
-    try {
-      const list = JSON.parse(fs.readFileSync(serversFile, 'utf8'));
-      if (Array.isArray(list) && list.length > 0) {
-        let changed = false;
-        const synced = list.map((s: any) => {
-          if (s.isCurrent) {
-            const actualVer = serverManager.getVersion();
-            const actualSoft = serverManager.detectSoftware();
-            if (s.version !== actualVer || s.software !== actualSoft) {
-              changed = true;
-              return { ...s, version: actualVer, software: actualSoft };
-            }
-          } else if (s.serverDir && fs.existsSync(s.serverDir)) {
-            const vhPath = path.join(s.serverDir, 'version_history.json');
-            if (fs.existsSync(vhPath)) {
-              try {
-                const vh = JSON.parse(fs.readFileSync(vhPath, 'utf8'));
-                const curVer = typeof vh.currentVersion === 'string' ? vh.currentVersion : '';
-                const m = curVer.match(/MC:\s*(\d+\.\d+(?:\.\d+)?)/i) || curVer.match(/(\d+\.\d+(?:\.\d+)?)/);
-                if (m && m[1] !== s.version) {
-                  changed = true;
-                  return { ...s, version: m[1] };
-                }
-              } catch {}
-            }
-          }
-          return s;
-        });
-        if (changed) {
-          try {
-            fs.writeFileSync(serversFile, JSON.stringify(synced, null, 2), 'utf8');
-          } catch {}
+  const list = await readServersList();
+  if (list.length > 0) {
+    let changed = false;
+    const actualVer = serverManager.getVersion();
+    const actualSoft = serverManager.detectSoftware();
+    const synced = list.map((s: any) => {
+      if (s.isCurrent) {
+        if (s.version !== actualVer || s.software !== actualSoft) {
+          changed = true;
+          return { ...s, version: actualVer, software: actualSoft };
         }
-        return synced;
       }
-    } catch {}
+      return s;
+    });
+    if (changed) {
+      await writeServersList(synced).catch(() => {});
+    }
+    return synced;
   }
 
-  // Инициализация servers.json при первом запуске из текущего активного сервера
   const defaultServer = {
     id: 'srv-1',
     name: 'Основной сервер',
@@ -1333,16 +1589,13 @@ app.get('/api/servers', async () => {
     lastPlayed: 'Сегодня',
     isCurrent: true,
   };
-  try {
-    fs.mkdirSync(path.dirname(serversFile), { recursive: true });
-    fs.writeFileSync(serversFile, JSON.stringify([defaultServer], null, 2), 'utf8');
-  } catch {}
+  await writeServersList([defaultServer]).catch(() => {});
   return [defaultServer];
 });
 
 app.post('/api/servers/create', async (req, reply) => {
-  const body = (req.body as { name?: string; software?: string; version?: string; port?: number }) || {};
-  const name = (body.name || 'Новый сервер').trim();
+  const body = (req.body as { name?: string; software?: string; version?: string; port?: number; maxMemoryMb?: number }) || {};
+  const name = (body.name || 'Новый сервер').replace(/[\r\n\0]/g, ' ').trim();
   const software = (body.software || 'paper') as any;
   const version = (body.version || '1.20.4').trim();
   const serverId = `srv-${Date.now()}`;
@@ -1353,34 +1606,40 @@ app.post('/api/servers/create', async (req, reply) => {
       return reply.status(409).send({ success: false, message: 'Остановите текущий сервер перед созданием нового.' });
     }
 
-    const serversFile = path.resolve(DATA_DIR, 'servers.json');
-    let existing: any[] = [];
-    if (fs.existsSync(serversFile)) {
-      try {
-        const parsed = JSON.parse(fs.readFileSync(serversFile, 'utf8'));
-        if (Array.isArray(parsed)) existing = parsed;
-      } catch {}
+    const existing = await readServersList();
+    const usedPorts = new Set<number>(existing.map((s: any) => Number(s.port)).filter((p) => Number.isInteger(p)));
+    let port = body.port ? Number(body.port) : 25565;
+    if (body.port && usedPorts.has(port)) {
+      return reply.status(409).send({ success: false, message: `Порт ${port} уже используется другим сервером.` });
     }
+    while (!body.port && usedPorts.has(port)) {
+      port++;
+    }
+    const rconPort = 25575 + existing.length;
+    const rconPassword = crypto.randomBytes(24).toString('base64url');
+    const maxMemoryMb =
+      typeof body.maxMemoryMb === 'number' && body.maxMemoryMb >= 512 && body.maxMemoryMb <= 65536
+        ? Math.round(body.maxMemoryMb)
+        : 4096;
 
-    const port = body.port || 25565 + existing.length;
-    fs.mkdirSync(targetDir, { recursive: true });
-    fs.writeFileSync(
+    await fs.promises.mkdir(targetDir, { recursive: true });
+    await fs.promises.writeFile(
       path.join(targetDir, 'server.properties'),
       [
         '# Minecraft server properties',
         `server-port=${port}`,
         `motd=${name}`,
         'online-mode=false',
-        'enable-rcon=true',
-        'rcon.port=25575',
-        'rcon.password=craftsphere',
-      ].join('\n'),
+        'enable-rcon=false',
+        `rcon.port=${rconPort}`,
+        `rcon.password=${rconPassword}`,
+      ].join('\n') + '\n',
       'utf8'
     );
-    fs.writeFileSync(path.join(targetDir, 'eula.txt'), 'eula=true\n', 'utf8');
-    fs.writeFileSync(
+    await fs.promises.writeFile(path.join(targetDir, 'eula.txt'), 'eula=true\n', 'utf8');
+    await fs.promises.writeFile(
       path.join(targetDir, 'craftsphere-server.json'),
-      JSON.stringify({ software, gameVersion: version, jarName: 'server.jar' }, null, 2),
+      JSON.stringify({ software, gameVersion: version, jarName: 'server.jar', maxMemoryMb }, null, 2),
       'utf8'
     );
 
@@ -1390,6 +1649,7 @@ app.post('/api/servers/create', async (req, reply) => {
       software,
       version,
       port,
+      maxMemoryMb,
       jarName: 'server.jar',
       serverDir: targetDir,
       autoStart: false,
@@ -1398,16 +1658,9 @@ app.post('/api/servers/create', async (req, reply) => {
     };
 
     const updated = [...existing.map((s: any) => ({ ...s, isCurrent: false })), newServer];
-    fs.mkdirSync(path.dirname(serversFile), { recursive: true });
-    fs.writeFileSync(serversFile, JSON.stringify(updated, null, 2), 'utf8');
+    await writeServersList(updated);
 
-    serverManager.switchServerDir(targetDir, 'server.jar');
-    fileManager.setServerDir(targetDir);
-    modAggregator.setServerDir(targetDir);
-    playerManager.setServerDir(targetDir);
-    paperMcService.setServerDir(targetDir);
-    tunnelManager.setPort(port);
-
+    switchActiveServer(targetDir, 'server.jar', port, `${maxMemoryMb}M`);
     return { success: true, server: newServer };
   } catch (err: any) {
     return reply.status(500).send({ success: false, message: err?.message || 'Ошибка создания сервера' });
@@ -1416,13 +1669,12 @@ app.post('/api/servers/create', async (req, reply) => {
 
 app.delete('/api/servers/:id', async (req, reply) => {
   const { id } = req.params as { id: string };
-  const serversFile = path.resolve(DATA_DIR, 'servers.json');
-  if (!fs.existsSync(serversFile)) {
+  const servers = await readServersList();
+  if (servers.length === 0) {
     return reply.status(404).send({ success: false, message: 'Список серверов пуст.' });
   }
   try {
-    const servers = JSON.parse(fs.readFileSync(serversFile, 'utf8'));
-    if (!Array.isArray(servers) || servers.length <= 1) {
+    if (servers.length <= 1) {
       return reply.status(400).send({ success: false, message: 'Нельзя удалить единственный оставшийся сервер.' });
     }
     const target = servers.find((s: any) => s.id === id);
@@ -1437,14 +1689,9 @@ app.delete('/api/servers/:id', async (req, reply) => {
     if (target.isCurrent && filtered.length > 0) {
       filtered[0].isCurrent = true;
       const next = filtered[0];
-      serverManager.switchServerDir(next.serverDir, next.jarName);
-      fileManager.setServerDir(next.serverDir);
-      modAggregator.setServerDir(next.serverDir);
-      playerManager.setServerDir(next.serverDir);
-      paperMcService.setServerDir(next.serverDir);
-      tunnelManager.setPort(next.port || 25565);
+      switchActiveServer(next.serverDir, next.jarName, next.port);
     }
-    fs.writeFileSync(serversFile, JSON.stringify(filtered, null, 2), 'utf8');
+    await writeServersList(filtered);
     return { success: true, servers: filtered };
   } catch (err: any) {
     return reply.status(500).send({ success: false, message: err?.message || 'Ошибка удаления сервера' });
@@ -1453,37 +1700,31 @@ app.delete('/api/servers/:id', async (req, reply) => {
 
 app.post('/api/servers/switch/:id', async (req, reply) => {
   const { id } = req.params as { id: string };
-  const serversFile = path.resolve(DATA_DIR, 'servers.json');
-  if (!fs.existsSync(serversFile)) {
+  const servers = await readServersList();
+  if (servers.length === 0) {
     return reply.status(404).send({ success: false, message: 'Список серверов пуст.' });
   }
   try {
-    const servers = JSON.parse(fs.readFileSync(serversFile, 'utf8'));
-    if (!Array.isArray(servers)) {
-      return reply.status(500).send({ success: false, message: 'Некорректный формат servers.json' });
-    }
     const target = servers.find((s: any) => s.id === id);
     if (!target) {
       return reply.status(404).send({ success: false, message: `Сервер с ID ${id} не найден.` });
     }
 
-    // Сначала переключаем рабочие каталоги (бросит ошибку, если сервер запущен)
-    serverManager.switchServerDir(target.serverDir, target.jarName);
-    fileManager.setServerDir(target.serverDir);
-    modAggregator.setServerDir(target.serverDir);
-    playerManager.setServerDir(target.serverDir);
-    paperMcService.setServerDir(target.serverDir);
-    tunnelManager.setPort(target.port || Number(serverManager.readProperties()['server-port']) || 25565);
+    // Перепроверяем сохранённый путь против symlink/traversal/системных папок
+    const validatedDir = validateServerImportPath(target.serverDir);
+    const maxMem = target.maxMemoryMb ? `${Math.round(Number(target.maxMemoryMb))}M` : undefined;
+    switchActiveServer(validatedDir, target.jarName, target.port, maxMem);
 
     const updated = servers.map((s: any) => ({
       ...s,
       isCurrent: s.id === id,
     }));
-    fs.writeFileSync(serversFile, JSON.stringify(updated, null, 2), 'utf8');
+    await writeServersList(updated);
 
-    return { success: true, currentServerId: id, server: target };
+    return { success: true, currentServerId: id, server: { ...target, serverDir: validatedDir } };
   } catch (err: any) {
-    return reply.status(500).send({ success: false, message: err?.message || 'Ошибка переключения сервера' });
+    const status = isFileSecurityError(err) ? 403 : 500;
+    return reply.status(status).send({ success: false, message: err?.message || 'Ошибка переключения сервера' });
   }
 });
 
@@ -1507,6 +1748,9 @@ const activeSockets = new Set<WebSocket>();
 function safeBroadcast(payload: string): void {
   for (const socket of activeSockets) {
     if (socket.readyState === 1) {
+      if (socket.bufferedAmount > MAX_WS_BACKPRESSURE_BYTES) {
+        continue;
+      }
       try {
         socket.send(payload);
       } catch {
@@ -1519,33 +1763,36 @@ function safeBroadcast(payload: string): void {
 }
 
 serverManager.on('log', (line: string) => {
-  const payload = JSON.stringify({
-    type: 'log',
-    message: line,
-    timestamp: Date.now(),
-  });
-  safeBroadcast(payload);
+  safeBroadcast(JSON.stringify({ type: 'log', message: line, timestamp: Date.now() }));
+});
+
+serverManager.on('status', (status: string) => {
+  safeBroadcast(JSON.stringify({ type: 'status', status, timestamp: Date.now() }));
 });
 
 paperMcService.on('progress', (progress) => {
-  const payload = JSON.stringify({
-    type: 'core_download_progress',
-    progress,
-    timestamp: Date.now(),
-  });
-  safeBroadcast(payload);
+  safeBroadcast(JSON.stringify({ type: 'core_download_progress', progress, timestamp: Date.now() }));
+});
+
+modAggregator.on('download_progress', (progress: ModDownloadProgress) => {
+  safeBroadcast(JSON.stringify({ type: 'mod_download_progress', progress, timestamp: Date.now() }));
+});
+
+botService.on('bot_state', (bots) => {
+  safeBroadcast(JSON.stringify({ type: 'bot_state', bots, timestamp: Date.now() }));
 });
 
 const metricsInterval = setInterval(() => {
   if (activeSockets.size === 0) return;
   const metrics = serverManager.getMetrics();
-  const payload = JSON.stringify({
-    type: 'metrics',
-    data: metrics,
-    status: serverManager.getStatus(),
-    playerCount: serverManager.getOnlinePlayers().length,
-  });
-  safeBroadcast(payload);
+  safeBroadcast(
+    JSON.stringify({
+      type: 'metrics',
+      data: metrics,
+      status: serverManager.getStatus(),
+      playerCount: serverManager.getOnlinePlayers().length,
+    })
+  );
 }, 2000);
 
 if (metricsInterval.unref) {
@@ -1554,6 +1801,12 @@ if (metricsInterval.unref) {
 
 app.get('/ws', { websocket: true }, (connection: any) => {
   const socket: WebSocket = connection?.socket ?? connection;
+  if (activeSockets.size >= MAX_WS_CLIENTS) {
+    try {
+      socket.close(1013, 'Too many WebSocket connections');
+    } catch {}
+    return;
+  }
   activeSockets.add(socket);
 
   socket.on('error', () => {
@@ -1579,7 +1832,7 @@ app.get('/ws', { websocket: true }, (connection: any) => {
   socket.on('message', (data: Buffer | string) => {
     try {
       const parsed = JSON.parse(data.toString());
-      if (parsed.type === 'command' && parsed.command) {
+      if (parsed.type === 'command' && typeof parsed.command === 'string' && parsed.command.trim()) {
         serverManager.sendCommand(parsed.command);
       }
     } catch {}
@@ -1599,6 +1852,34 @@ if (frontendStaticDir) {
     reply.sendFile('index.html');
   });
 }
+
+let shuttingDown = false;
+async function gracefulShutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[CraftSphere Backend] Получен сигнал ${signal}, завершение работы...`);
+  clearInterval(metricsInterval);
+  for (const ws of activeSockets) {
+    try {
+      ws.close(1001, 'Server shutting down');
+    } catch {}
+  }
+  activeSockets.clear();
+  try {
+    botService.dispose();
+  } catch {}
+  await tunnelManager.stopTunnel().catch(() => {});
+  await serverManager.kill().catch(() => {});
+  await app.close().catch(() => {});
+  process.exit(0);
+}
+
+process.once('SIGINT', () => {
+  void gracefulShutdown('SIGINT');
+});
+process.once('SIGTERM', () => {
+  void gracefulShutdown('SIGTERM');
+});
 
 try {
   await app.listen({ port: PORT, host: '127.0.0.1' });

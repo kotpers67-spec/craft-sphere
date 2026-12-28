@@ -127,7 +127,7 @@
   body {
     background-color: var(--bg-app);
     color: var(--text-primary);
-    font-family: 'Inter', 'Geist', system-ui, -apple-system, sans-serif;
+    font-family: 'Onest', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
     @apply antialiased overflow-x-hidden;
     transition: background-color 0.15s ease, color 0.15s ease;
   }
@@ -203,34 +203,7 @@ pre,
    Ensures secondary pages remain 100% readable across all 4 themes
    ========================================================================== */
 
-/* Light Theme Overrides */
-[data-theme='light'] .bg-\[\#0a0b0c\],
-[data-theme='light'] .bg-\[\#090a0c\],
-[data-theme='light'] .bg-\[\#090b0e\] {
-  background-color: var(--bg-app) !important;
-}
-[data-theme='light'] .bg-\[\#0d0f12\],
-[data-theme='light'] .bg-\[\#0d0f12\]\/95 {
-  background-color: var(--bg-sidebar) !important;
-}
-[data-theme='light'] .bg-\[\#121417\],
-[data-theme='light'] .bg-\[\#12141a\],
-[data-theme='light'] .bg-\[\#14171d\],
-[data-theme='light'] .bg-\[\#0e1116\],
-[data-theme='light'] .bg-slate-900\/60,
-[data-theme='light'] .bg-slate-900\/40 {
-  background-color: var(--bg-card) !important;
-}
-[data-theme='light'] .bg-\[\#0e1013\],
-[data-theme='light'] .bg-\[\#16191f\],
-[data-theme='light'] .bg-\[\#181b20\],
-[data-theme='light'] .bg-\[\#151921\],
-[data-theme='light'] .bg-\[\#14171c\],
-[data-theme='light'] .bg-slate-800,
-[data-theme='light'] .bg-slate-800\/80,
-[data-theme='light'] .bg-black\/40 {
-  background-color: var(--bg-panel) !important;
-}
+/* Light Theme Overrides — scoped safely without overriding dark-surface badges or filled buttons */
 [data-theme='light'] .border-white\/5,
 [data-theme='light'] .border-white\/10,
 [data-theme='light'] .border-white\/15,
@@ -238,18 +211,6 @@ pre,
 [data-theme='light'] .border-slate-800,
 [data-theme='light'] .border-slate-700 {
   border-color: var(--border-subtle) !important;
-}
-[data-theme='light'] .text-white,
-[data-theme='light'] .text-slate-100 {
-  color: var(--text-primary) !important;
-}
-[data-theme='light'] .text-slate-200,
-[data-theme='light'] .text-slate-300 {
-  color: var(--text-secondary) !important;
-}
-[data-theme='light'] .text-slate-400,
-[data-theme='light'] .text-slate-500 {
-  color: var(--text-muted) !important;
 }
 [data-theme='light'] .bg-white\/5,
 [data-theme='light'] .bg-white\/10,
@@ -261,24 +222,46 @@ pre,
 [data-theme='light'] .hover\:bg-white\/10:hover {
   background-color: var(--bg-subtle-hover) !important;
 }
-/* Keep primary filled buttons white text in Light theme */
+[data-theme='light'] .text-slate-100 {
+  color: var(--text-primary);
+}
+[data-theme='light'] .text-slate-200,
+[data-theme='light'] .text-slate-300 {
+  color: var(--text-secondary);
+}
+[data-theme='light'] .text-slate-400,
+[data-theme='light'] .text-slate-500 {
+  color: var(--text-muted);
+}
+/* Keep primary filled buttons crisp white text in Light theme */
 [data-theme='light'] .bg-blue-600,
 [data-theme='light'] .bg-emerald-600,
 [data-theme='light'] .bg-rose-600,
-[data-theme='light'] .bg-amber-600 {
+[data-theme='light'] .bg-amber-600,
+[data-theme='light'] .bg-sky-600,
+[data-theme='light'] .bg-indigo-600,
+[data-theme='light'] .bg-purple-600 {
   color: #ffffff !important;
 }
 [data-theme='light'] .bg-blue-600 .text-white,
 [data-theme='light'] .bg-emerald-600 .text-white,
-[data-theme='light'] .bg-rose-600 .text-white {
+[data-theme='light'] .bg-rose-600 .text-white,
+[data-theme='light'] .bg-sky-600 .text-white,
+[data-theme='light'] .bg-indigo-600 .text-white,
+[data-theme='light'] .bg-purple-600 .text-white {
   color: #ffffff !important;
+}
+/* Keep explicitly dark preview surfaces (xterm, POV canvas HUD) readable in light theme */
+[data-theme='light'] .dark-surface,
+[data-theme='light'] .dark-surface .text-white {
+  color: #f8fafc !important;
 }
 [data-theme='light'] input,
 [data-theme='light'] textarea,
 [data-theme='light'] select {
-  background-color: var(--bg-input) !important;
-  color: var(--text-primary) !important;
-  border-color: var(--border-medium) !important;
+  background-color: var(--bg-input);
+  color: var(--text-primary);
+  border-color: var(--border-medium);
 }
 
 /* Classic Theme Overrides */
@@ -332,23 +315,21 @@ pre,
    SWA WINDOWS UI + PRESETS (SWA / MINECRAFT / NEW YEAR / LEGACY)
    ========================================================================== */
 
-/* Скрытые скроллбары по swa-windows-ui (кроме legacy) */
+/* Аккуратные тонкие скроллбары вместо полного скрытия (UX / a11y) */
 [data-preset]:not([data-preset='legacy']) * {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-[data-preset]:not([data-preset='legacy']) *::-webkit-scrollbar {
-  display: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
-/* Отключение/упрощение анимаций по настройке плотности */
+/* Отключение/упрощение анимаций по настройке плотности (без ускорения бесконечных анимаций!) */
 [data-anim='minimal'] *,
 [data-anim='minimal'] *::before,
 [data-anim='minimal'] *::after {
-  animation-duration: 150ms !important;
   transition-duration: 120ms !important;
 }
 
+[data-anim='minimal'] .lg-orb,
+[data-anim='minimal'] .ny-garland-dot,
 [data-anim='minimal'] .animate-pulse,
 [data-anim='minimal'] .animate-bounce,
 [data-anim='minimal'] .animate-ping {
@@ -466,13 +447,15 @@ pre,
 }
 
 [data-preset='swa'] body,
-[data-preset='newyear'] body {
-  font-family: 'Onest', 'Segoe UI', system-ui, sans-serif;
+[data-preset='newyear'] body,
+[data-preset='liquid'] body {
+  font-family: 'Onest', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
 }
 
 [data-preset='swa'] .font-mono,
-[data-preset='newyear'] .font-mono {
-  font-family: 'JetBrains Mono', monospace;
+[data-preset='newyear'] .font-mono,
+[data-preset='liquid'] .font-mono {
+  font-family: 'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace;
   font-variant-numeric: tabular-nums;
 }
 
@@ -521,14 +504,14 @@ pre,
 }
 
 [data-preset='minecraft'] body {
-  font-family: 'JetBrains Mono', 'Consolas', monospace;
+  font-family: 'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace;
   image-rendering: pixelated;
 }
 
 [data-preset='minecraft'] h1,
 [data-preset='minecraft'] h2,
 [data-preset='minecraft'] h3 {
-  font-family: 'Press Start 2P', 'JetBrains Mono', monospace;
+  font-family: 'Press Start 2P', 'Cascadia Mono', 'Consolas', monospace;
   letter-spacing: 0.02em;
   text-shadow: 2px 2px 0 #000000;
 }
@@ -739,38 +722,36 @@ pre,
 .lg-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(88px);
-  opacity: 0.78;
-  mix-blend-mode: screen;
+  opacity: 0.72;
   will-change: transform;
+  transform: translate3d(0, 0, 0);
 }
 [data-theme='light'] .lg-orb {
-  mix-blend-mode: multiply;
-  opacity: 0.35;
+  opacity: 0.34;
 }
 
 .lg-orb-1 {
-  width: 520px; height: 520px;
-  top: -140px; left: -100px;
-  background: radial-gradient(circle, var(--lg-orb-1) 0%, transparent 70%);
+  width: 680px; height: 680px;
+  top: -220px; left: -180px;
+  background: radial-gradient(circle, var(--lg-orb-1) 0%, color-mix(in srgb, var(--lg-orb-1) 40%, transparent) 38%, transparent 72%);
   animation: lgFloatOrb1 18s ease-in-out infinite alternate;
 }
 .lg-orb-2 {
-  width: 480px; height: 480px;
-  bottom: -160px; right: -80px;
-  background: radial-gradient(circle, var(--lg-orb-2) 0%, transparent 70%);
+  width: 620px; height: 620px;
+  bottom: -220px; right: -140px;
+  background: radial-gradient(circle, var(--lg-orb-2) 0%, color-mix(in srgb, var(--lg-orb-2) 38%, transparent) 38%, transparent 72%);
   animation: lgFloatOrb2 22s ease-in-out infinite alternate;
 }
 .lg-orb-3 {
-  width: 380px; height: 380px;
-  top: 42%; left: 38%;
-  background: radial-gradient(circle, var(--lg-orb-3) 0%, transparent 70%);
+  width: 520px; height: 520px;
+  top: 38%; left: 32%;
+  background: radial-gradient(circle, var(--lg-orb-3) 0%, color-mix(in srgb, var(--lg-orb-3) 34%, transparent) 38%, transparent 72%);
   animation: lgFloatOrb3 16s ease-in-out infinite alternate;
 }
 .lg-orb-4 {
-  width: 300px; height: 300px;
-  top: 12%; right: 20%;
-  background: radial-gradient(circle, var(--lg-orb-4) 0%, transparent 70%);
+  width: 420px; height: 420px;
+  top: 8%; right: 16%;
+  background: radial-gradient(circle, var(--lg-orb-4) 0%, color-mix(in srgb, var(--lg-orb-4) 30%, transparent) 38%, transparent 72%);
   animation: lgFloatOrb4 14s ease-in-out infinite alternate;
 }
 
@@ -829,8 +810,8 @@ pre,
 
 [data-preset='liquid'][data-glass='on'] .swiss-card,
 [data-preset='liquid'][data-glass='on'] .swiss-panel {
-  backdrop-filter: blur(var(--lg-blur, 22px)) saturate(var(--lg-sat, 190%));
-  -webkit-backdrop-filter: blur(var(--lg-blur, 22px)) saturate(var(--lg-sat, 190%));
+  backdrop-filter: blur(var(--lg-blur, 14px)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--lg-blur, 14px)) saturate(150%);
 }
 
 [data-preset='liquid'] .swiss-card::before {
@@ -863,8 +844,8 @@ pre,
 [data-preset='liquid'][data-glass='on'] header,
 [data-preset='liquid'][data-glass='on'] aside {
   background-color: var(--bg-sidebar) !important;
-  backdrop-filter: blur(var(--lg-blur, 22px)) saturate(var(--lg-sat, 190%));
-  -webkit-backdrop-filter: blur(var(--lg-blur, 22px)) saturate(var(--lg-sat, 190%));
+  backdrop-filter: blur(var(--lg-blur, 14px)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--lg-blur, 14px)) saturate(150%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 

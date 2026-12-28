@@ -220,10 +220,32 @@ impl JavaProperties {
                         let hex_str: String = chars[i + 1..=i + 4].iter().collect();
                         let code = u32::from_str_radix(&hex_str, 16)
                             .map_err(|_| PropertiesError::InvalidUnicodeEscape(hex_str))?;
-                        let ch = char::from_u32(code)
-                            .ok_or_else(|| PropertiesError::InvalidUnicodeEscape(format!("{:04X}", code)))?;
-                        result.push(ch);
-                        i += 4;
+                        // Поддержка UTF-16 суррогатных пар (\uD83D\uDE00)
+                        if (0xD800..=0xDBFF).contains(&code) {
+                            if i + 10 >= len || chars[i + 5] != '\\' || chars[i + 6] != 'u' {
+                                return Err(PropertiesError::InvalidUnicodeEscape(format!("{:04X}", code)));
+                            }
+                            let low_hex: String = chars[i + 7..=i + 10].iter().collect();
+                            let low = u32::from_str_radix(&low_hex, 16)
+                                .map_err(|_| PropertiesError::InvalidUnicodeEscape(low_hex))?;
+                            if !(0xDC00..=0xDFFF).contains(&low) {
+                                return Err(PropertiesError::InvalidUnicodeEscape(format!(
+                                    "{:04X}\\u{:04X}",
+                                    code, low
+                                )));
+                            }
+                            let combined = 0x10000 + (((code - 0xD800) << 10) | (low - 0xDC00));
+                            let ch = char::from_u32(combined).ok_or_else(|| {
+                                PropertiesError::InvalidUnicodeEscape(format!("{:06X}", combined))
+                            })?;
+                            result.push(ch);
+                            i += 10;
+                        } else {
+                            let ch = char::from_u32(code)
+                                .ok_or_else(|| PropertiesError::InvalidUnicodeEscape(format!("{:04X}", code)))?;
+                            result.push(ch);
+                            i += 4;
+                        }
                     }
                     other => result.push(other),
                 }

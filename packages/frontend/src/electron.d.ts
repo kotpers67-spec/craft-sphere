@@ -1,6 +1,24 @@
+export type ServerLifecycleStatus =
+  | 'starting'
+  | 'online'
+  | 'restarting'
+  | 'stopping'
+  | 'offline'
+  | 'error';
+
+export interface DeepLinkPayload {
+  raw?: string;
+  action?: string;
+  code?: string;
+  path?: string;
+  params?: Record<string, string>;
+}
+
 export interface ElectronAPI {
   readonly platform: string;
   getAppVersion: () => Promise<string>;
+  getAuthToken: () => Promise<string | null>;
+  notifyRendererReady: () => Promise<void>;
   minimize: () => Promise<void>;
   maximize: () => Promise<void>;
   close: () => Promise<void>;
@@ -9,9 +27,11 @@ export interface ElectronAPI {
   pickJarFile: (defaultTitle?: string) => Promise<string | null>;
   pickFolder: (defaultTitle?: string) => Promise<string | null>;
   selectFolder: (defaultTitle?: string) => Promise<string | null>;
-  selectTLauncherExecutable?: (defaultTitle?: string) => Promise<string | null>;
+  openDirectory: (defaultTitle?: string) => Promise<string | null>;
+  selectTLauncherExecutable: (defaultTitle?: string) => Promise<string | null>;
   openFolderInExplorer: (targetPath: string) => Promise<boolean>;
   openExternalUrl: (url: string) => Promise<boolean>;
+  openExternal: (url: string) => Promise<boolean>;
   copyToClipboard: (text: string) => Promise<boolean>;
   notify: (title: string, body: string) => Promise<void>;
   getLocalMods: () => Promise<string[]>;
@@ -26,18 +46,18 @@ export interface ElectronAPI {
     error?: string;
     message?: string;
   }>;
-  toggleByeDpi?: (enable?: boolean) => Promise<boolean>;
-  isByeDpiActive?: () => Promise<boolean>;
-  onServerStatusChange: (callback: (status: string) => void) => () => void;
-  getPendingDeepLink?: () => Promise<any>;
-  onDeepLinkNavigate?: (callback: (payload: any) => void) => () => void;
-  onDeepLinkJoin?: (callback: (payload: any) => void) => () => void;
+  toggleByeDpi: (enable?: boolean) => Promise<boolean>;
+  isByeDpiActive: () => Promise<boolean>;
+  onServerStatusChange: (callback: (status: ServerLifecycleStatus | string) => void) => () => void;
+  getPendingDeepLink: () => Promise<DeepLinkPayload | null>;
+  onDeepLinkNavigate: (callback: (payload: DeepLinkPayload) => void) => () => void;
+  onDeepLinkJoin: (callback: (payload: DeepLinkPayload) => void) => () => void;
 }
 
 declare global {
   interface Window {
-    electronAPI?: ElectronAPI;
-    craftSphere?: ElectronAPI;
+    electronAPI?: Partial<ElectronAPI>;
+    craftSphere?: Partial<ElectronAPI>;
   }
 }
 

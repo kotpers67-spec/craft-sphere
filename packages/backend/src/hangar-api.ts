@@ -2,10 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ModItem } from '@craft-sphere/shared';
 import { sanitizeFileName } from './security-validator.js';
-import { ResilientDownloader } from './resilient-downloader.js';
+import { ResilientDownloader, type DownloadProgressInfo } from './resilient-downloader.js';
 
 const HANGAR_API_URL = 'https://hangar.papermc.io/api/v1';
-const USER_AGENT = 'CraftSphere/1.0.0 (contact@craftsphere.local)';
+const USER_AGENT = 'CraftSphere/1.5.0 (contact@craftsphere.local)';
 
 export interface HangarProject {
   createdAt: string;
@@ -152,7 +152,7 @@ export class HangarService {
   public async getProjectDetails(slugOrId: string): Promise<ModItem | null> {
     try {
       const cleanSlug = slugOrId.replace(/^hangar-/, '');
-      const url = `${HANGAR_API_URL}/projects/${cleanSlug}`;
+      const url = `${HANGAR_API_URL}/projects/${encodeURIComponent(cleanSlug)}`;
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 8000);
       const res = await fetch(url, {
@@ -215,7 +215,8 @@ export class HangarService {
   }
 
   public async install(
-    projectSlug: string
+    projectSlug: string,
+    onProgress?: (info: DownloadProgressInfo) => void
   ): Promise<{ success: boolean; message: string; fileName?: string }> {
     const cleanSlug = projectSlug.replace(/^hangar-/, '');
     const pluginsDir = path.join(this.serverDir, 'plugins');
@@ -224,7 +225,7 @@ export class HangarService {
     }
 
     try {
-      const versionsUrl = `${HANGAR_API_URL}/projects/${cleanSlug}/versions?limit=1`;
+      const versionsUrl = `${HANGAR_API_URL}/projects/${encodeURIComponent(cleanSlug)}/versions?limit=1`;
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 10000);
 
@@ -252,6 +253,7 @@ export class HangarService {
                 expectedSha256: sha256,
                 timeoutMs: 45000,
                 userAgent: USER_AGENT,
+                onProgress,
               });
 
               if (dlResult.success && dlResult.fileName) {

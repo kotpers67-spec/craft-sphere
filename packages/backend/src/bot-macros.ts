@@ -28,7 +28,11 @@ export class BotMacroStore {
   private macros: Map<string, BotMacro> = new Map();
 
   constructor(baseDir?: string) {
-    const dir = baseDir || path.join(os.homedir(), '.craftsphere');
+    const dir =
+      baseDir ||
+      (process.env.CRAFTSPHERE_DATA_DIR
+        ? path.resolve(process.env.CRAFTSPHERE_DATA_DIR)
+        : path.join(os.homedir(), '.craftsphere'));
     fs.mkdirSync(dir, { recursive: true });
     this.filePath = path.join(dir, 'bot-macros.json');
     this.load();

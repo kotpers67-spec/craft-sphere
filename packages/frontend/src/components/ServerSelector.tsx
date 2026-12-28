@@ -211,12 +211,18 @@ export const ServerSelector: React.FC<ServerSelectorProps> = ({
                 position: 'fixed',
                 top: `${coords.top}px`,
                 left: `${coords.left}px`,
+                backgroundColor: 'var(--bg-card)',
+                borderColor: 'var(--border-medium)',
+                color: 'var(--text-primary)',
                 WebkitAppRegion: 'no-drag',
               } as any}
-              className="w-72 bg-[#121417]/95 backdrop-blur-xl border border-white/15 rounded-2xl shadow-2xl z-[9999] overflow-hidden divide-y divide-white/5 animate-in fade-in duration-150 select-none"
+              className="w-72 backdrop-blur-xl border rounded-2xl shadow-2xl z-[9999] overflow-hidden divide-y divide-[var(--border-subtle)] animate-in fade-in duration-150 select-none"
             >
-              <div className="p-3 bg-[#0d0f12]/90 flex items-center justify-between border-b border-white/5">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+              <div
+                style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-subtle)' }}
+                className="p-3 flex items-center justify-between border-b"
+              >
+                <span className="text-[11px] font-bold text-[var(--text-muted)] uppercase tracking-wider">
                   Мои серверы ({servers.length})
                 </span>
                 <button
@@ -232,13 +238,13 @@ export const ServerSelector: React.FC<ServerSelectorProps> = ({
                 </button>
               </div>
 
-              <div className="max-h-60 overflow-y-auto divide-y divide-white/5">
+              <div className="max-h-60 overflow-y-auto divide-y divide-[var(--border-subtle)]">
                 {servers.map((srv) => {
                   const isSelected = srv.id === currentServerId;
                   return (
                     <div
                       key={srv.id}
-                      className={`p-3 flex items-center justify-between hover:bg-white/5 cursor-pointer transition-colors ${
+                      className={`p-3 flex items-center justify-between hover:bg-[var(--bg-subtle)] cursor-pointer transition-colors ${
                         isSelected ? 'bg-blue-500/10' : ''
                       }`}
                       onClick={() => {
@@ -247,14 +253,14 @@ export const ServerSelector: React.FC<ServerSelectorProps> = ({
                       }}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-2 h-2 rounded-full bg-blue-400 shrink-0" />
+                        <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
                         <div className="flex flex-col min-w-0">
-                          <span className="text-xs font-bold text-white truncate">{srv.name}</span>
-                          <span className="text-[10px] text-slate-400 font-mono">
+                          <span className="text-xs font-bold text-[var(--text-primary)] truncate">{srv.name}</span>
+                          <span className="text-[10px] text-[var(--text-muted)] font-mono">
                             {srv.software.toUpperCase()} {srv.version} • :{srv.port}
                           </span>
                           {srv.description && (
-                            <span className="text-[10px] text-slate-500 truncate mt-0.5">
+                            <span className="text-[10px] text-[var(--text-muted)] truncate mt-0.5">
                               {srv.description}
                             </span>
                           )}
@@ -294,17 +300,22 @@ export const ServerSelector: React.FC<ServerSelectorProps> = ({
           <div className="fixed inset-0 z-[10000] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150">
             <form
               onSubmit={handleCreate}
-              className="bg-[#121417] border border-white/15 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+              style={{
+                backgroundColor: 'var(--bg-card)',
+                borderColor: 'var(--border-medium)',
+                color: 'var(--text-primary)',
+              }}
+              className="border rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
             >
-              <div className="flex items-center justify-between pb-2 border-b border-white/10">
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Server className="w-4 h-4 text-blue-400" />
+              <div style={{ borderColor: 'var(--border-subtle)' }} className="flex items-center justify-between pb-2 border-b">
+                <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                  <Server className="w-4 h-4 text-blue-500" />
                   Создать новый Minecraft сервер
                 </h3>
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="text-slate-400 hover:text-white"
+                  className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -312,23 +323,33 @@ export const ServerSelector: React.FC<ServerSelectorProps> = ({
 
               <div className="space-y-3 text-xs">
                 <div>
-                  <label className="block text-slate-300 font-semibold mb-1">Название сервера</label>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">Название сервера</label>
                   <input
                     type="text"
                     value={newServerName}
                     onChange={(e) => setNewServerName(e.target.value)}
                     placeholder="Например: Выживание с модами"
-                    className="w-full bg-[#181b20] border border-white/10 focus:border-blue-500 rounded-lg px-3 py-2 text-white font-medium focus:outline-none"
+                    style={{
+                      backgroundColor: 'var(--bg-input)',
+                      borderColor: 'var(--border-medium)',
+                      color: 'var(--text-primary)',
+                    }}
+                    className="w-full border focus:border-blue-500 rounded-lg px-3 py-2 font-medium focus:outline-none"
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="block text-slate-300 font-semibold mb-1">Ядро сервера (Движок)</label>
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">Ядро сервера (Движок)</label>
                   <select
                     value={newSoftware}
                     onChange={(e) => setNewSoftware(e.target.value as ServerSoftwareType)}
-                    className="w-full bg-[#181b20] border border-white/10 focus:border-[var(--accent)] rounded-lg px-3 py-2 text-white focus:outline-none"
+                    style={{
+                      backgroundColor: 'var(--bg-input)',
+                      borderColor: 'var(--border-medium)',
+                      color: 'var(--text-primary)',
+                    }}
+                    className="w-full border focus:border-[var(--accent)] rounded-lg px-3 py-2 focus:outline-none"
                   >
                     <option value="paper">PaperMC — быстрое ядро с плагинами</option>
                     <option value="purpur">Purpur — расширенная настройка механик</option>
@@ -341,14 +362,19 @@ export const ServerSelector: React.FC<ServerSelectorProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-slate-300 font-semibold mb-1">
+                  <label className="block text-[var(--text-secondary)] font-semibold mb-1">
                     Версия Minecraft {loadingVersions ? '(загрузка...)' : `(${availableVersions.length})`}
                   </label>
                   <select
                     value={newVersion}
                     onChange={(e) => setNewVersion(e.target.value)}
                     disabled={loadingVersions}
-                    className="w-full bg-[#181b20] border border-white/10 focus:border-[var(--accent)] rounded-lg px-3 py-2 text-white font-mono focus:outline-none"
+                    style={{
+                      backgroundColor: 'var(--bg-input)',
+                      borderColor: 'var(--border-medium)',
+                      color: 'var(--text-primary)',
+                    }}
+                    className="w-full border focus:border-[var(--accent)] rounded-lg px-3 py-2 font-mono focus:outline-none"
                   >
                     {(availableVersions.length > 0
                       ? availableVersions
@@ -368,7 +394,8 @@ export const ServerSelector: React.FC<ServerSelectorProps> = ({
                       setIsModalOpen(false);
                       onOpenImport();
                     }}
-                    className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-dashed border-white/20 hover:border-[var(--accent)] text-slate-300 hover:text-white text-xs font-medium transition-colors"
+                    style={{ borderColor: 'var(--border-medium)', color: 'var(--text-secondary)' }}
+                    className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-dashed hover:border-[var(--accent)] hover:text-[var(--text-primary)] text-xs font-medium transition-colors"
                   >
                     <FolderInput className="w-4 h-4 text-[var(--accent)]" />
                     <span>Выбрать готовую папку с сервером</span>
@@ -376,11 +403,12 @@ export const ServerSelector: React.FC<ServerSelectorProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-white/10">
+              <div style={{ borderColor: 'var(--border-subtle)' }} className="flex items-center justify-end gap-2 pt-3 border-t">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-semibold"
+                  style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+                  className="px-4 py-2 rounded-lg hover:bg-[var(--bg-subtle-hover)] text-xs font-semibold"
                 >
                   Отмена
                 </button>

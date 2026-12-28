@@ -14,8 +14,7 @@ export const POPULAR_PROJECTS: ModItem[] = [
     categories: ['fabric', 'neoforge', 'optimization'],
     clientSide: 'unsupported',
     serverSide: 'required',
-    installed: true,
-    installedVersion: '0.12.1',
+    installed: false,
     projectType: 'mod',
     source: 'modrinth',
     iconUrl: 'https://cdn.modrinth.com/data/u6dsqAZZ/icon.png',
@@ -36,8 +35,7 @@ export const POPULAR_PROJECTS: ModItem[] = [
     categories: ['fabric', 'forge', 'neoforge', 'optimization'],
     clientSide: 'optional',
     serverSide: 'optional',
-    installed: true,
-    installedVersion: '6.0.1',
+    installed: false,
     projectType: 'mod',
     source: 'modrinth',
     iconUrl: 'https://cdn.modrinth.com/data/uXXizFIs/icon.png',
@@ -121,8 +119,7 @@ export const POPULAR_PROJECTS: ModItem[] = [
     categories: ['paper', 'spigot', 'purpur', 'fabric', 'forge', 'world'],
     clientSide: 'optional',
     serverSide: 'required',
-    installed: true,
-    installedVersion: '7.3.0',
+    installed: false,
     projectType: 'plugin',
     source: 'modrinth',
     iconUrl: 'https://cdn.modrinth.com/data/1bokaNcj/icon.png',
@@ -143,8 +140,7 @@ export const POPULAR_PROJECTS: ModItem[] = [
     categories: ['paper', 'spigot', 'purpur', 'admin'],
     clientSide: 'unsupported',
     serverSide: 'required',
-    installed: true,
-    installedVersion: '2.20.1',
+    installed: false,
     projectType: 'plugin',
     source: 'modrinth',
     iconUrl: 'https://cdn.modrinth.com/data/55bkWbFv/icon.png',
@@ -273,7 +269,6 @@ export const POPULAR_PROJECTS: ModItem[] = [
     installed: false,
     projectType: 'plugin',
     source: 'modrinth',
-    iconUrl: 'https://cdn.modrinth.com/data/uXXizFIs/icon.png',
     gallery: []
   },
   {
@@ -292,7 +287,6 @@ export const POPULAR_PROJECTS: ModItem[] = [
     installed: false,
     projectType: 'plugin',
     source: 'modrinth',
-    iconUrl: 'https://cdn.modrinth.com/data/P1OZGk5p/icon.png',
     gallery: []
   },
   {
@@ -308,11 +302,9 @@ export const POPULAR_PROJECTS: ModItem[] = [
     categories: ['paper', 'spigot', 'purpur', 'admin', 'utility'],
     clientSide: 'unsupported',
     serverSide: 'required',
-    installed: true,
-    installedVersion: '1.7.3',
+    installed: false,
     projectType: 'plugin',
     source: 'modrinth',
-    iconUrl: 'https://cdn.modrinth.com/data/55bkWbFv/icon.png',
     gallery: []
   },
   {
@@ -331,7 +323,6 @@ export const POPULAR_PROJECTS: ModItem[] = [
     installed: false,
     projectType: 'plugin',
     source: 'modrinth',
-    iconUrl: 'https://cdn.modrinth.com/data/1bokaNcj/icon.png',
     gallery: []
   },
   {
@@ -371,7 +362,6 @@ export const POPULAR_PROJECTS: ModItem[] = [
     installed: false,
     projectType: 'plugin',
     source: 'modrinth',
-    iconUrl: 'https://cdn.modrinth.com/data/1bokaNcj/icon.png',
     gallery: []
   },
   {
@@ -390,7 +380,6 @@ export const POPULAR_PROJECTS: ModItem[] = [
     installed: false,
     projectType: 'plugin',
     source: 'modrinth',
-    iconUrl: 'https://cdn.modrinth.com/data/Vebnzrzj/icon.png',
     gallery: []
   },
   {
@@ -409,7 +398,6 @@ export const POPULAR_PROJECTS: ModItem[] = [
     installed: false,
     projectType: 'plugin',
     source: 'modrinth',
-    iconUrl: 'https://cdn.modrinth.com/data/55bkWbFv/icon.png',
     gallery: []
   },
   {
@@ -428,7 +416,6 @@ export const POPULAR_PROJECTS: ModItem[] = [
     installed: false,
     projectType: 'plugin',
     source: 'modrinth',
-    iconUrl: 'https://cdn.modrinth.com/data/fALzjRMS/icon.png',
     gallery: []
   },
   {
@@ -466,7 +453,6 @@ export const POPULAR_PROJECTS: ModItem[] = [
     installed: false,
     projectType: 'plugin',
     source: 'modrinth',
-    iconUrl: 'https://cdn.modrinth.com/data/Vebnzrzj/icon.png',
     gallery: []
   },
   {
@@ -485,7 +471,6 @@ export const POPULAR_PROJECTS: ModItem[] = [
     installed: false,
     projectType: 'plugin',
     source: 'modrinth',
-    iconUrl: 'https://cdn.modrinth.com/data/55bkWbFv/icon.png',
     gallery: []
   },
   {
@@ -523,7 +508,6 @@ export const POPULAR_PROJECTS: ModItem[] = [
     installed: false,
     projectType: 'plugin',
     source: 'modrinth',
-    iconUrl: 'https://cdn.modrinth.com/data/fALzjRMS/icon.png',
     gallery: []
   },
   {
@@ -542,7 +526,6 @@ export const POPULAR_PROJECTS: ModItem[] = [
     installed: false,
     projectType: 'mod',
     source: 'modrinth',
-    iconUrl: 'https://cdn.modrinth.com/data/fALzjRMS/icon.png',
     gallery: []
   },
   {
@@ -656,7 +639,6 @@ export const POPULAR_PROJECTS: ModItem[] = [
     installed: false,
     projectType: 'mod',
     source: 'modrinth',
-    iconUrl: 'https://cdn.modrinth.com/data/l6YH9Als/icon.png',
     gallery: []
   },
   {
@@ -675,7 +657,6 @@ export const POPULAR_PROJECTS: ModItem[] = [
     installed: false,
     projectType: 'plugin',
     source: 'modrinth',
-    iconUrl: 'https://cdn.modrinth.com/data/Vebnzrzj/icon.png',
     gallery: []
   }
 ];

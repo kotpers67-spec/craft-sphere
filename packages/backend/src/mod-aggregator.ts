@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ModItem, ModSource } from '@craft-sphere/shared';
+import EventEmitter from 'node:events';
+import type { ModItem, ModSource, SearchModsResponse, InstalledModItem, ModDownloadProgress } from '@craft-sphere/shared';
 import { ModrinthService } from './modrinth-api.js';
 import { HangarService } from './hangar-api.js';
 import { SpigetService } from './spiget-api.js';
@@ -8,7 +9,8 @@ import { PolymartService } from './polymart-api.js';
 import { RuMinecraftService } from './ru-minecraft-api.js';
 import { GitHubService } from './github-api.js';
 import { CurseForgeService } from './curseforge-api.js';
-import { ResilientDownloader } from './resilient-downloader.js';
+import { ResilientDownloader, type DownloadProgressInfo } from './resilient-downloader.js';
+import { isAllowedModDownloadUrl } from './security-validator.js';
 
 export interface AggregateSearchOptions {
   query?: string;
@@ -21,7 +23,7 @@ export interface AggregateSearchOptions {
   offset?: number;
 }
 
-export class ModAggregatorService {
+export class ModAggregatorService extends EventEmitter {
   private serverDir: string;
   public modrinthService: ModrinthService;
   public hangarService: HangarService;
@@ -33,6 +35,7 @@ export class ModAggregatorService {
   private curseforgeApiKey: string = '';
 
   constructor(serverDir: string, curseforgeApiKey?: string) {
+    super();
     this.serverDir = serverDir;
     this.curseforgeApiKey = (curseforgeApiKey || process.env.CURSEFORGE_API_KEY || '').trim();
     this.modrinthService = new ModrinthService(serverDir);
@@ -60,7 +63,7 @@ export class ModAggregatorService {
     this.curseforgeService = new CurseForgeService(this.serverDir, this.curseforgeApiKey);
   }
 
-  public async search(options: AggregateSearchOptions = {}): Promise<{ hits: ModItem[]; total_hits: number }> {
+  public async search(options: AggregateSearchOptions = {}): Promise<SearchModsResponse> {
     const query = options.query || '';
     const gameVersion = options.gameVersion || '';
     const loader = (options.loader || 'all').toLowerCase();
@@ -70,35 +73,61 @@ export class ModAggregatorService {
     const limit = options.limit ? Math.max(1, options.limit) : 50;
     const offset = options.offset ? Math.max(0, options.offset) : 0;
 
-    // 1. Прямая делегация при выборе конкретной базы ресурсов
-    if (source === 'spigot' || source === 'bukkit') {
-      const res = await this.spigetService.search(query, limit, offset, sort, gameVersion);
-      if (source === 'bukkit') {
-        res.hits = res.hits.map((h) => ({ ...h, source: 'bukkit' as const }));
-      }
-      return res;
+    const wrap = (res: {
+      hits: ModItem[];
+      total_hits: number;
+      requiresApiKey?: boolean;
+      unavailable?: boolean;
+      error?: string;
+    }): SearchModsResponse => ({
+      hits: res.hits,
+      total_hits: res.total_hits,
+      items: res.hits,
+      total: res.total_hits,
+      hasMore: offset + res.hits.length < res.total_hits,
+      offset,
+      ...(res.requiresApiKey ? { requiresApiKey: true } : {}),
+      ...(res.unavailable ? { unavailable: true } : {}),
+      ...(res.error ? { error: res.error } : {}),
+    });
+
+    // 1. Прямая делегация при выборе конкретной базы ресурсов (без подмены источников)
+    if (source === 'spigot') {
+      return wrap(await this.spigetService.search(query, limit, offset, sort, gameVersion));
+    }
+    if (source === 'bukkit') {
+      return wrap({
+        hits: [],
+        total_hits: 0,
+        unavailable: true,
+        error: 'Прямой API CurseForge/BukkitDev недоступен без CurseForge API Key. Используйте SpigotMC, Hangar или CurseForge.',
+      });
     }
     if (source === 'hangar') {
-      return this.hangarService.search(query, limit, offset, sort, gameVersion, loader);
+      return wrap(await this.hangarService.search(query, limit, offset, sort, gameVersion, loader));
     }
-    if (source === 'polymart' || source === 'builtbybit') {
-      const res = await this.polymartService.search(query, limit, offset, sort);
-      if (source === 'builtbybit') {
-        res.hits = res.hits.map((h) => ({ ...h, source: 'builtbybit' as const }));
-      }
-      return res;
+    if (source === 'polymart') {
+      return wrap(await this.polymartService.search(query, limit, offset, sort));
+    }
+    if (source === 'builtbybit') {
+      return wrap({
+        hits: [],
+        total_hits: 0,
+        unavailable: true,
+        error: 'BuiltByBit требует приватной авторизации и не предоставляет публичный поиск.',
+      });
     }
     if (source === 'ru_inside' || source === 'ru-minecraft' || source === 'minecraft-inside') {
-      return this.ruMinecraftService.search(query, limit, offset, type);
+      return wrap(await this.ruMinecraftService.search(query, limit, offset, type));
     }
     if (source === 'curseforge') {
-      return this.curseforgeService.search(query, type, limit, offset, sort, loader, gameVersion);
+      return wrap(await this.curseforgeService.search(query, type, limit, offset, sort, loader, gameVersion));
     }
     if (source === 'github') {
-      return this.githubService.search(query, limit, offset, sort, loader);
+      return wrap(await this.githubService.search(query, limit, offset, sort, loader));
     }
     if (source === 'modrinth') {
-      return this.modrinthService.search(query, type, limit, offset, sort, loader, undefined, gameVersion, 'modrinth');
+      return wrap(await this.modrinthService.search(query, type, limit, offset, sort, loader, undefined, gameVersion, 'modrinth'));
     }
 
     // 2. Единая агрегированная база (source === 'all')
@@ -106,7 +135,6 @@ export class ModAggregatorService {
     const isModLoader = ['fabric', 'forge', 'neoforge', 'quilt'].includes(loader);
 
     const shouldQueryPlugins = type === 'all' || type === 'plugin' || isPluginLoader;
-    const shouldQueryMods = type === 'all' || type === 'mod' || isModLoader;
 
     const tasks: Promise<{ hits: ModItem[]; total_hits: number }>[] = [];
 
@@ -191,10 +219,15 @@ export class ModAggregatorService {
       return scoreB - scoreA;
     });
 
-    return {
-      hits: finalHits.slice(0, limit),
+    const sliced = finalHits.slice(0, limit);
+    return wrap({
+      hits: sliced,
       total_hits: totalHits,
-    };
+    });
+  }
+
+  private emitProgress(progress: ModDownloadProgress): void {
+    this.emit('download_progress', progress);
   }
 
   public async install(
@@ -210,51 +243,87 @@ export class ModAggregatorService {
     const source = (options.source || '').toLowerCase();
     const projectType = options.type || (rawId.startsWith('spigot-') || rawId.startsWith('hangar-') || rawId.startsWith('polymart-') || rawId.startsWith('github-') ? 'plugin' : 'mod');
 
-    if (options.downloadUrl) {
-      const folder = projectType === 'plugin' ? 'plugins' : 'mods';
-      const targetDir = path.join(this.serverDir, folder);
-      const dlResult = await ResilientDownloader.download(options.downloadUrl, targetDir, {
-        customName: options.customName,
-        timeoutMs: 45000,
+    const onProgress = (info: DownloadProgressInfo) => {
+      this.emitProgress({
+        id: rawId,
+        fileName: options.customName,
+        percent: info.percent,
+        downloadedBytes: info.downloadedBytes,
+        totalBytes: info.totalBytes,
+        status: info.percent >= 100 ? 'completed' : 'downloading',
       });
-      if (dlResult.success && dlResult.fileName) {
-        return {
-          success: true,
-          message: `Файл ${dlResult.fileName} успешно скачан и установлен в ${folder}!`,
-          fileName: dlResult.fileName,
+    };
+
+    this.emitProgress({
+      id: rawId,
+      fileName: options.customName,
+      percent: 0,
+      downloadedBytes: 0,
+      totalBytes: 0,
+      status: 'downloading',
+      message: 'Начинаем загрузку...',
+    });
+
+    let result: { success: boolean; message: string; fileName?: string };
+
+    if (options.downloadUrl) {
+      if (!isAllowedModDownloadUrl(options.downloadUrl)) {
+        result = {
+          success: false,
+          message: 'Ссылка для скачивания отклонена политикой безопасности (разрешены только официальные CDN: Modrinth, Hangar, Spiget, GitHub, CurseForge, Polymart).',
         };
+      } else {
+        const folder = projectType === 'plugin' ? 'plugins' : 'mods';
+        const targetDir = path.join(this.serverDir, folder);
+        const dlResult = await ResilientDownloader.download(options.downloadUrl, targetDir, {
+          customName: options.customName,
+          timeoutMs: 45000,
+          onProgress,
+        });
+        result =
+          dlResult.success && dlResult.fileName
+            ? {
+                success: true,
+                message: `Файл ${dlResult.fileName} успешно скачан и установлен в ${folder}!`,
+                fileName: dlResult.fileName,
+              }
+            : {
+                success: false,
+                message: dlResult.error || `Не удалось скачать файл по ссылке: ${options.downloadUrl}`,
+              };
       }
-      return {
-        success: false,
-        message: dlResult.error || `Не удалось скачать файл по ссылке: ${options.downloadUrl}`,
-      };
+    } else if (rawId.startsWith('spigot-') || source === 'spigot') {
+      result = await this.spigetService.install(rawId, options.customName, onProgress);
+    } else if (rawId.startsWith('hangar-') || source === 'hangar') {
+      result = await this.hangarService.install(rawId, onProgress);
+    } else if (rawId.startsWith('polymart-') || source === 'polymart') {
+      result = await this.polymartService.install(rawId, options.customName, onProgress);
+    } else if (rawId.startsWith('github-') || source === 'github') {
+      result = await this.githubService.install(rawId, options.customName, onProgress);
+    } else if (rawId.startsWith('cf-') || source === 'curseforge') {
+      result = await this.curseforgeService.install(rawId, projectType, options.customName, onProgress);
+    } else if (rawId.startsWith('ru-') || source === 'ru_inside' || source === 'ru-minecraft' || source === 'minecraft-inside') {
+      result = await this.ruMinecraftService.install(rawId, projectType);
+    } else {
+      result = await this.modrinthService.install(rawId, projectType, options.source, onProgress);
     }
 
-    if (rawId.startsWith('spigot-') || source === 'spigot' || source === 'bukkit') {
-      return this.spigetService.install(rawId, options.customName);
-    }
-    if (rawId.startsWith('hangar-') || source === 'hangar') {
-      return this.hangarService.install(rawId);
-    }
-    if (rawId.startsWith('polymart-') || source === 'polymart' || source === 'builtbybit') {
-      return this.polymartService.install(rawId, options.customName);
-    }
-    if (rawId.startsWith('github-') || source === 'github') {
-      return this.githubService.install(rawId, options.customName);
-    }
-    if (rawId.startsWith('cf-') || source === 'curseforge') {
-      return this.curseforgeService.install(rawId, projectType, options.customName);
-    }
-    if (rawId.startsWith('ru-') || source === 'ru_inside' || source === 'ru-minecraft' || source === 'minecraft-inside') {
-      return this.ruMinecraftService.install(rawId, projectType);
-    }
+    this.emitProgress({
+      id: rawId,
+      fileName: result.fileName || options.customName,
+      percent: result.success ? 100 : 0,
+      downloadedBytes: 0,
+      totalBytes: 0,
+      status: result.success ? 'completed' : 'error',
+      message: result.message,
+    });
 
-    return this.modrinthService.install(rawId, projectType, options.source);
+    return result;
   }
 
-  public listInstalled(): Array<{ fileName: string; type: 'mod' | 'plugin'; size: number; modifiedAt: string }> {
-    const result: Array<{ fileName: string; type: 'mod' | 'plugin'; size: number; modifiedAt: string }> = [];
-    const dirs: Array<{ folder: string; type: 'mod' | 'plugin' }> = [
+  public listInstalled(): InstalledModItem[] {
+    const result: InstalledModItem[] = [];
+    const dirs: Array<{ folder: 'mods' | 'plugins'; type: 'mod' | 'plugin' }> = [
       { folder: 'mods', type: 'mod' },
       { folder: 'plugins', type: 'plugin' },
     ];
@@ -265,14 +334,24 @@ export class ModAggregatorService {
       try {
         const entries = fs.readdirSync(dirPath, { withFileTypes: true });
         for (const entry of entries) {
-          if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.jar')) continue;
+          if (!entry.isFile()) continue;
+          const lower = entry.name.toLowerCase();
+          const isEnabled = lower.endsWith('.jar');
+          const isDisabled = lower.endsWith('.jar.disabled');
+          if (!isEnabled && !isDisabled) continue;
           const fullPath = path.join(dirPath, entry.name);
           const stat = fs.statSync(fullPath);
+          const cleanName = entry.name.replace(/\.jar(\.disabled)?$/i, '');
           result.push({
             fileName: entry.name,
+            filename: entry.name,
+            name: cleanName,
             type,
             size: stat.size,
+            sizeBytes: stat.size,
             modifiedAt: stat.mtime.toISOString(),
+            enabled: isEnabled,
+            folder,
           });
         }
       } catch {}

@@ -1,9 +1,19 @@
 import { contextBridge, ipcRenderer, IpcRendererEvent } from 'electron';
 import type { DeepLinkPayload } from './deep-link';
 
+export type ServerLifecycleStatus =
+  | 'starting'
+  | 'online'
+  | 'restarting'
+  | 'stopping'
+  | 'offline'
+  | 'error';
+
 export interface CraftSphereElectronAPI {
   readonly platform: NodeJS.Platform;
   getAppVersion(): Promise<string>;
+  getAuthToken(): Promise<string | null>;
+  notifyRendererReady(): Promise<void>;
   minimize(): Promise<void>;
   maximize(): Promise<void>;
   close(): Promise<void>;
@@ -12,9 +22,11 @@ export interface CraftSphereElectronAPI {
   pickJarFile(defaultTitle?: string): Promise<string | null>;
   pickFolder(defaultTitle?: string): Promise<string | null>;
   selectFolder(defaultTitle?: string): Promise<string | null>;
+  openDirectory(defaultTitle?: string): Promise<string | null>;
   selectTLauncherExecutable(defaultTitle?: string): Promise<string | null>;
   openFolderInExplorer(targetPath: string): Promise<boolean>;
   openExternalUrl(url: string): Promise<boolean>;
+  openExternal(url: string): Promise<boolean>;
   copyToClipboard(text: string): Promise<boolean>;
   notify(title: string, body: string): Promise<void>;
   getLocalMods(): Promise<string[]>;
@@ -31,17 +43,29 @@ export interface CraftSphereElectronAPI {
   }>;
   toggleByeDpi(enable?: boolean): Promise<boolean>;
   isByeDpiActive(): Promise<boolean>;
-  onServerStatusChange(callback: (status: string) => void): () => void;
+  onServerStatusChange(callback: (status: ServerLifecycleStatus | string) => void): () => void;
   getPendingDeepLink(): Promise<DeepLinkPayload | null>;
   onDeepLinkNavigate(callback: (payload: DeepLinkPayload) => void): () => void;
   onDeepLinkJoin(callback: (payload: DeepLinkPayload) => void): () => void;
 }
+
+const openExternalImpl = (url: string): Promise<boolean> => {
+  return ipcRenderer.invoke('system:open-external', url);
+};
 
 const electronAPI: CraftSphereElectronAPI = {
   platform: process.platform,
 
   getAppVersion: (): Promise<string> => {
     return ipcRenderer.invoke('app:get-version');
+  },
+
+  getAuthToken: (): Promise<string | null> => {
+    return ipcRenderer.invoke('app:get-auth-token');
+  },
+
+  notifyRendererReady: (): Promise<void> => {
+    return ipcRenderer.invoke('app:renderer-ready');
   },
 
   minimize: (): Promise<void> => {
@@ -72,33 +96,25 @@ const electronAPI: CraftSphereElectronAPI = {
     return ipcRenderer.invoke('dialog:pick-folder', defaultTitle);
   },
 
-  selectFolder: async (defaultTitle?: string): Promise<string | null> => {
-    const res = await ipcRenderer.invoke('dialog:select-folder', defaultTitle);
-    if (!res) return null;
-    if (typeof res === 'string') return res;
-    if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
-      return null;
-    }
-    return res.filePaths[0];
+  selectFolder: (defaultTitle?: string): Promise<string | null> => {
+    return ipcRenderer.invoke('dialog:select-folder', defaultTitle);
   },
 
-  selectTLauncherExecutable: async (defaultTitle?: string): Promise<string | null> => {
-    const res = await ipcRenderer.invoke('dialog:select-executable', defaultTitle);
-    if (!res) return null;
-    if (typeof res === 'string') return res;
-    if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
-      return null;
-    }
-    return res.filePaths[0];
+  openDirectory: (defaultTitle?: string): Promise<string | null> => {
+    return ipcRenderer.invoke('dialog:open-directory', defaultTitle);
+  },
+
+  selectTLauncherExecutable: (defaultTitle?: string): Promise<string | null> => {
+    return ipcRenderer.invoke('dialog:select-executable', defaultTitle);
   },
 
   openFolderInExplorer: (targetPath: string): Promise<boolean> => {
     return ipcRenderer.invoke('system:open-folder', targetPath);
   },
 
-  openExternalUrl: (url: string): Promise<boolean> => {
-    return ipcRenderer.invoke('system:open-external', url);
-  },
+  openExternalUrl: openExternalImpl,
+
+  openExternal: openExternalImpl,
 
   copyToClipboard: (text: string): Promise<boolean> => {
     return ipcRenderer.invoke('system:copy-to-clipboard', text);
@@ -137,8 +153,8 @@ const electronAPI: CraftSphereElectronAPI = {
     return ipcRenderer.invoke('app:isByeDpiActive');
   },
 
-  onServerStatusChange: (callback: (status: string) => void): (() => void) => {
-    const handler = (_event: IpcRendererEvent, status: string) => callback(status);
+  onServerStatusChange: (callback: (status: ServerLifecycleStatus | string) => void): (() => void) => {
+    const handler = (_event: IpcRendererEvent, status: ServerLifecycleStatus | string) => callback(status);
     ipcRenderer.on('server:status-changed', handler);
     return () => {
       ipcRenderer.removeListener('server:status-changed', handler);

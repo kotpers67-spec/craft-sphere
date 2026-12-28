@@ -229,14 +229,7 @@ pub async fn check_socks5_health(
         stream.flush().await?;
 
         let mut response_buf = [0u8; SOCKS5_RESPONSE_LEN];
-        let bytes_read = stream.read_exact(&mut response_buf).await?;
-
-        if bytes_read != SOCKS5_RESPONSE_LEN {
-            return Err(ByeDpiError::IncompleteResponse {
-                expected_bytes: SOCKS5_RESPONSE_LEN,
-                received_bytes: bytes_read,
-            });
-        }
+        stream.read_exact(&mut response_buf).await?;
 
         validate_server_response(&response_buf)?;
 

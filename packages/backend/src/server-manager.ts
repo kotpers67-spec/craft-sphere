@@ -16,8 +16,60 @@ import {
   getRequiredJavaVersion,
   resolveJavaExecutable,
   generateAikarFlags,
+  parseMemoryMb,
 } from './java-runtime.js';
 import { RconClient } from './rcon-client.js';
+import { rustBridge } from './services/rust-bridge.js';
+
+const NUMERIC_PROPERTY_KEYS = new Set<string>([
+  'server-port',
+  'max-players',
+  'view-distance',
+  'simulation-distance',
+  'spawn-protection',
+  'query.port',
+  'rcon.port',
+  'max-world-size',
+  'max-tick-time',
+  'player-idle-timeout',
+  'network-compression-threshold',
+  'rate-limit',
+  'function-permission-level',
+  'op-permission-level',
+  'entity-broadcast-range-percentage',
+  'max-chained-neighbor-updates',
+  'pause-when-empty-seconds',
+]);
+
+const BOOLEAN_PROPERTY_KEYS = new Set<string>([
+  'pvp',
+  'online-mode',
+  'white-list',
+  'enforce-whitelist',
+  'allow-flight',
+  'allow-nether',
+  'enable-command-block',
+  'enable-query',
+  'enable-rcon',
+  'enable-status',
+  'enable-jmx-monitoring',
+  'enforce-secure-profile',
+  'force-gamemode',
+  'generate-structures',
+  'hardcore',
+  'hide-online-players',
+  'log-ips',
+  'prevent-proxy-connections',
+  'require-resource-pack',
+  'spawn-animals',
+  'spawn-monsters',
+  'spawn-npcs',
+  'sync-chunk-writes',
+  'use-native-transport',
+  'accepts-transfers',
+  'broadcast-console-to-ops',
+  'broadcast-rcon-to-ops',
+]);
 
 export interface ServerMetadata {
   software: ServerSoftwareType;
@@ -38,15 +90,15 @@ export class ServerManager extends EventEmitter {
   private logBuffer: string[] = [];
   private maxLogBufferSize = 500;
   private playersOnline: Map<string, Player> = new Map();
-  private cpuUsagePercent: number = 0;
   private cpuThreads?: number;
-  private lastCpuMeasure: { time: number; usage: NodeJS.CpuUsage } | null = null;
   private stopKillTimeout: NodeJS.Timeout | null = null;
   private isRestarting: boolean = false;
   private stdoutLineBuffer: string = '';
   private stderrLineBuffer: string = '';
   private lastError: ServerStartError | null = null;
   private startLogIndex: number = 0;
+  private measuredTps: number | null = null;
+  private measuredMspt: number | null = null;
 
   constructor(serverDir?: string, jarName: string = 'server.jar', maxMemory: string = '4G') {
     super();
@@ -328,7 +380,12 @@ export class ServerManager extends EventEmitter {
   }
 
   public getVersion(): string {
-    // 1. Реальный файл version_history.json установленного ядра (Paper / Purpur / Spigot)
+    // Единый приоритет источников (совпадает с detectSoftware):
+    // 1. Метаданные из craftsphere-server.json
+    const meta = this.readMetadata();
+    if (meta?.gameVersion) return meta.gameVersion;
+
+    // 2. Реальный файл version_history.json установленного ядра (Paper / Purpur / Spigot)
     const versionHistoryPath = path.join(this.serverDir, 'version_history.json');
     if (fs.existsSync(versionHistoryPath)) {
       try {
@@ -339,11 +396,21 @@ export class ServerManager extends EventEmitter {
       } catch {}
     }
 
-    // 2. Папка versions/<ver> или cache/mojang_<ver>.jar (Paper/Purpur)
+    // 3. Папка versions/<ver> (сортировка от новой к старой) или cache/mojang_<ver>.jar
     try {
       const versionsDir = path.join(this.serverDir, 'versions');
       if (fs.existsSync(versionsDir)) {
-        const dirs = fs.readdirSync(versionsDir).filter((d) => /^\d+\.\d+(?:\.\d+)?$/.test(d));
+        const dirs = fs
+          .readdirSync(versionsDir)
+          .filter((d) => /^\d+\.\d+(?:\.\d+)?$/.test(d))
+          .sort((a, b) => {
+            const pa = a.split('.').map(Number);
+            const pb = b.split('.').map(Number);
+            for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+              if ((pa[i] || 0) !== (pb[i] || 0)) return (pb[i] || 0) - (pa[i] || 0);
+            }
+            return 0;
+          });
         if (dirs.length > 0) return dirs[0];
       }
       const cacheDir = path.join(this.serverDir, 'cache');
@@ -354,10 +421,6 @@ export class ServerManager extends EventEmitter {
         }
       }
     } catch {}
-
-    // 3. Метаданные из craftsphere-server.json
-    const meta = this.readMetadata();
-    if (meta?.gameVersion) return meta.gameVersion;
 
     // 4. Из имени jar
     const jarMatch = this.jarName.match(/(\d+\.\d+(?:\.\d+)?)/);
@@ -447,10 +510,7 @@ export class ServerManager extends EventEmitter {
         props['online-mode'] = false;
         changed = true;
       }
-      if (props['enforce-secure-profile'] !== false) {
-        props['enforce-secure-profile'] = false;
-        changed = true;
-      }
+      // Не перезаписываем enforce-secure-profile принудительно — уважаем выбор администратора
       if (changed) {
         this.writeProperties(props);
       }
@@ -489,11 +549,11 @@ export class ServerManager extends EventEmitter {
         const key = trimmed.slice(0, eqIdx).trim();
         const rawVal = trimmed.slice(eqIdx + 1).trim();
 
-        if (rawVal === 'true') {
-          result[key] = true;
-        } else if (rawVal === 'false') {
-          result[key] = false;
-        } else if (!isNaN(Number(rawVal)) && rawVal !== '') {
+        if (BOOLEAN_PROPERTY_KEYS.has(key) || rawVal === 'true' || rawVal === 'false') {
+          if (rawVal === 'true') result[key] = true;
+          else if (rawVal === 'false') result[key] = false;
+          else result[key] = rawVal;
+        } else if (NUMERIC_PROPERTY_KEYS.has(key) && /^-?\d+$/.test(rawVal)) {
           result[key] = Number(rawVal);
         } else {
           result[key] = rawVal;
@@ -511,7 +571,11 @@ export class ServerManager extends EventEmitter {
     try {
       let output = '# Minecraft server properties\n# Modified by CraftSphere\n';
       for (const [key, value] of Object.entries(props)) {
-        output += `${key}=${value}\n`;
+        if (/[\r\n=\0]/.test(key) || !key.trim()) {
+          throw new Error(`Некорректный ключ server.properties: ${JSON.stringify(key)}`);
+        }
+        const safeVal = String(value ?? '').replace(/[\r\n\0]/g, ' ');
+        output += `${key.trim()}=${safeVal}\n`;
       }
       fs.writeFileSync(propPath, output, 'utf8');
     } catch (err) {
@@ -626,10 +690,12 @@ export class ServerManager extends EventEmitter {
 
     // 2. Резолв бинарника Java
     const javaExec = resolveJavaExecutable(requiredJavaVersion);
-    if (!javaExec.found) {
-      const msg = `Java ${requiredJavaVersion} не найдена в системе. Нажмите «Скачать Java ${requiredJavaVersion}» для автоматической установки.`;
+    if (!javaExec.found || !javaExec.compatible) {
+      const msg = javaExec.found
+        ? `Найдена несовместимая Java ${javaExec.detectedVersion}, но для Minecraft ${gameVersion} требуется Java ${requiredJavaVersion}. Нажмите «Скачать Java ${requiredJavaVersion}».`
+        : `Java ${requiredJavaVersion} не найдена в системе. Нажмите «Скачать Java ${requiredJavaVersion}» для автоматической установки.`;
       this.lastError = {
-        title: `Не установлена Java ${requiredJavaVersion}`,
+        title: `Требуется Java ${requiredJavaVersion}`,
         message: msg,
         solutions: [
           `Нажмите кнопку «Скачать Java ${requiredJavaVersion}» — установка пройдёт автоматически.`,
@@ -643,6 +709,8 @@ export class ServerManager extends EventEmitter {
 
     this.status = 'starting';
     this.startTime = Date.now();
+    this.measuredTps = null;
+    this.measuredMspt = null;
     this.playersOnline.clear();
     this.emit('status', this.status);
 
@@ -684,11 +752,6 @@ export class ServerManager extends EventEmitter {
         stdio: ['pipe', 'pipe', 'pipe'],
       });
       this.process = spawnedProc;
-
-      this.lastCpuMeasure = {
-        time: Date.now(),
-        usage: process.cpuUsage(),
-      };
 
       spawnedProc.stdout?.on('data', (data: Buffer) => {
         if (this.process !== spawnedProc) return;
@@ -771,9 +834,10 @@ export class ServerManager extends EventEmitter {
       this.stopKillTimeout = null;
       if (this.process && this.status !== 'offline') {
         this.appendLog('[CraftSphere] Таймаут остановки превышен. Принудительное завершение...');
-        this.kill();
+        void this.kill();
       }
     }, 20000);
+    if (this.stopKillTimeout.unref) this.stopKillTimeout.unref();
 
     return { success: true, message: 'Команда остановки отправлена.' };
   }
@@ -805,6 +869,7 @@ export class ServerManager extends EventEmitter {
           resolve(this.status === 'offline');
         }
       }, timeoutMs);
+      if (timer.unref) timer.unref();
 
       this.on('status', onStatus);
     });
@@ -824,7 +889,7 @@ export class ServerManager extends EventEmitter {
         const stoppedCleanly = await this.waitForOffline(25000);
         if (!stoppedCleanly) {
           this.appendLog('[CraftSphere] Таймаут перезапуска истек. Принудительное завершение перед запуском...');
-          this.kill();
+          await this.kill();
         }
       }
       return await this.start();
@@ -833,21 +898,42 @@ export class ServerManager extends EventEmitter {
     }
   }
 
-  public kill(): void {
+  public async kill(): Promise<void> {
     this.clearStopKillTimeout();
-    if (this.process) {
-      const pid = this.process.pid;
+    const proc = this.process;
+    if (proc) {
+      const pid = proc.pid;
+      const closedPromise = new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (!done) {
+            done = true;
+            resolve();
+          }
+        };
+        proc.once('close', finish);
+        proc.once('exit', finish);
+        const t = setTimeout(finish, 4000);
+        if (t.unref) t.unref();
+      });
       try {
-        this.process.kill('SIGKILL');
+        proc.kill('SIGKILL');
       } catch {}
       if (process.platform === 'win32' && pid) {
-        try {
-          spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', detached: true }).unref();
-        } catch {}
+        await new Promise<void>((resolve) => {
+          execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5000 }, () => resolve());
+        });
       }
-      this.process = null;
+      await closedPromise;
+      if (this.process === proc) {
+        this.process = null;
+      }
     }
     this.status = 'offline';
+    this.processRamMb = 0;
+    this.processCpuPercent = 0;
+    this.measuredTps = null;
+    this.measuredMspt = null;
     this.playersOnline.clear();
     this.emit('status', this.status);
     this.appendLog('[CraftSphere] Процесс сервера принудительно завершён.');
@@ -962,8 +1048,8 @@ export class ServerManager extends EventEmitter {
       }
     }
 
-    const joinMatch = line.match(/(?:\[.*\]:\s+)?([A-Za-z0-9_]{2,16})\s+joined the game/) ||
-                      line.match(/UUID of player ([A-Za-z0-9_]{2,16}) is/);
+    // Строгий префикс серверного лога (исключаем подделку сообщений через игровой чат и фантомные UUID)
+    const joinMatch = line.match(/\[[^\]]*Server thread\/INFO\]:\s+([A-Za-z0-9_]{2,16})\s+joined the game\s*$/);
     if (joinMatch && joinMatch[1]) {
       const name = joinMatch[1];
       this.playersOnline.set(name, {
@@ -973,12 +1059,31 @@ export class ServerManager extends EventEmitter {
       this.emit('player_join', name);
     }
 
-    const leaveMatch = line.match(/(?:\[.*\]:\s+)?([A-Za-z0-9_]{2,16})\s+left the game/) ||
-                       line.match(/([A-Za-z0-9_]{2,16})\s+lost connection/);
+    const leaveMatch =
+      line.match(/\[[^\]]*Server thread\/INFO\]:\s+([A-Za-z0-9_]{2,16})\s+left the game\s*$/) ||
+      line.match(/\[[^\]]*Server thread\/INFO\]:\s+([A-Za-z0-9_]{2,16})\s+lost connection:/);
     if (leaveMatch && leaveMatch[1]) {
       const name = leaveMatch[1];
       this.playersOnline.delete(name);
       this.emit('player_leave', name);
+    }
+
+    // Реальный парсинг TPS / MSPT из вывода сервера через Rust N-API (Paper / Purpur / Vanilla / Spark)
+    const parsedTps = rustBridge.parseTpsFromLogLine(line);
+    if (parsedTps !== null) {
+      this.measuredTps = parsedTps;
+    }
+    const parsedMspt = rustBridge.parseMsptFromLogLine(line);
+    if (parsedMspt !== null) {
+      this.measuredMspt = parsedMspt.avgMspt;
+      if (parsedTps === null) {
+        this.measuredTps = parsedMspt.effectiveTps;
+      }
+    }
+    const overload = rustBridge.parseOverloadFromLogLine(line);
+    if (overload !== null) {
+      this.measuredMspt = overload.estimatedMspt;
+      this.measuredTps = overload.estimatedTps;
     }
   }
 
@@ -997,8 +1102,16 @@ export class ServerManager extends EventEmitter {
       return;
     }
     const now = Date.now();
-    if (now - this.lastRamPollAt < 2500) return;
+    if (now - this.lastRamPollAt < 2000) return;
     this.lastRamPollAt = now;
+
+    // 1. Приоритет: нативный Rust N-API (без спавна powershell.exe каждые 2.5с)
+    const nativeMetrics = rustBridge.getProcessMetrics(pid);
+    if (nativeMetrics) {
+      this.processRamMb = nativeMetrics.memoryMb;
+      this.processCpuPercent = nativeMetrics.cpuPercent;
+      return;
+    }
 
     if (process.platform === 'win32') {
       execFile(
@@ -1008,14 +1121,14 @@ export class ServerManager extends EventEmitter {
           '-Command',
           `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { "$($p.WorkingSet64)|$($p.CPU)" }`,
         ],
-        { timeout: 2500 },
+        { timeout: 2500, windowsHide: true },
         (err: any, stdout: string) => {
           if (err || !stdout) return;
           const parts = stdout.trim().split('|');
           const wsBytes = Number(parts[0]);
           const cpuSec = Number(String(parts[1] || '0').replace(',', '.'));
           if (Number.isFinite(wsBytes) && wsBytes > 0) {
-            this.processRamMb = Math.max(64, Math.round(wsBytes / (1024 * 1024)));
+            this.processRamMb = Math.round(wsBytes / (1024 * 1024));
           }
           if (Number.isFinite(cpuSec) && cpuSec >= 0) {
             const checkNow = Date.now();
@@ -1039,7 +1152,7 @@ export class ServerManager extends EventEmitter {
         const kb = parseInt(rssStr, 10);
         const cpu = parseFloat(cpuStr);
         if (Number.isFinite(kb) && kb > 0) {
-          this.processRamMb = Math.max(64, Math.round(kb / 1024));
+          this.processRamMb = Math.round(kb / 1024);
         }
         if (Number.isFinite(cpu)) {
           this.processCpuPercent = Math.min(100, Math.max(0, Math.round(cpu)));
@@ -1054,20 +1167,17 @@ export class ServerManager extends EventEmitter {
     const uptimeSeconds = this.status === 'online' && this.startTime > 0
       ? Math.floor((Date.now() - this.startTime) / 1000)
       : 0;
-    const rawMem = String(this.maxMemory || '4096').trim().toUpperCase();
-    const parsedMem = rawMem.endsWith('G')
-      ? parseInt(rawMem, 10) * 1024
-      : parseInt(rawMem, 10);
-    const maxMb = Number.isFinite(parsedMem) && parsedMem > 0 ? parsedMem : 4096;
-    const usedMb = this.status === 'online'
-      ? Math.min(maxMb, this.processRamMb > 0 ? this.processRamMb : 256)
-      : 0;
+    const maxMb = parseMemoryMb(this.maxMemory);
+    const memoryMeasured = this.status === 'online' && this.processRamMb > 0;
+    const usedMb = memoryMeasured ? Math.min(maxMb, this.processRamMb) : 0;
 
     return {
       cpuUsagePercent: this.status === 'online' ? this.processCpuPercent : 0,
       memoryUsedMb: usedMb,
       memoryMaxMb: maxMb,
-      tps: this.status === 'online' ? (this.processCpuPercent > 92 ? 17.5 : 20.0) : 0.0,
+      memoryMeasured,
+      tps: this.status === 'online' ? this.measuredTps : null,
+      mspt: this.status === 'online' ? this.measuredMspt : null,
       uptimeSeconds,
     };
   }

@@ -89,6 +89,9 @@ class NbtReader {
 
   readString(): string {
     const len = this.readUInt16();
+    if (this.offset + len > this.buf.length) {
+      throw new Error(`Invalid NBT String length: ${len}`);
+    }
     const s = this.buf.toString('utf8', this.offset, this.offset + len);
     this.offset += len;
     return s;
@@ -122,7 +125,7 @@ class NbtReader {
       case NbtTagType.List: {
         const itemType = this.readUInt8() as NbtTagType;
         const len = this.readInt32();
-        if (len < 0) {
+        if (len < 0 || len > 100_000) {
           throw new Error(`Invalid NBT List length: ${len}`);
         }
         if (itemType === NbtTagType.End && len > 0) {
@@ -238,6 +241,9 @@ class NbtWriter {
 
   writeString(s: string) {
     const strBuf = Buffer.from(s, 'utf8');
+    if (strBuf.length > 65535) {
+      throw new Error(`NBT string exceeds uint16 limit (${strBuf.length} bytes)`);
+    }
     this.writeUInt16(strBuf.length);
     this.chunks.push(strBuf);
   }
@@ -303,9 +309,13 @@ class NbtWriter {
   }
 }
 
+const MAX_NBT_GUNZIP_BYTES = 64 * 1024 * 1024;
+
 export function parseNbtFile(rawOrGzipped: Buffer): NbtRoot {
   const isGzip = rawOrGzipped.length >= 2 && rawOrGzipped[0] === 0x1f && rawOrGzipped[1] === 0x8b;
-  const buf = isGzip ? zlib.gunzipSync(rawOrGzipped) : rawOrGzipped;
+  const buf = isGzip
+    ? zlib.gunzipSync(rawOrGzipped, { maxOutputLength: MAX_NBT_GUNZIP_BYTES })
+    : rawOrGzipped;
   const reader = new NbtReader(buf);
   const rootType = reader.readUInt8() as NbtTagType;
   if (rootType !== NbtTagType.Compound) {
@@ -326,4 +336,42 @@ export function serializeNbtFile(nbt: NbtRoot, gzip = true): Buffer {
   writer.writePayload({ type: NbtTagType.Compound, value: nbt.root });
   const raw = writer.toBuffer();
   return gzip ? zlib.gzipSync(raw) : raw;
+}
+
+export async function parseNbtFileAsync(rawOrGzipped: Buffer): Promise<NbtRoot> {
+  const isGzip = rawOrGzipped.length >= 2 && rawOrGzipped[0] === 0x1f && rawOrGzipped[1] === 0x8b;
+  const buf = isGzip
+    ? await new Promise<Buffer>((resolve, reject) => {
+        zlib.gunzip(rawOrGzipped, { maxOutputLength: MAX_NBT_GUNZIP_BYTES }, (err, out) => {
+          if (err) reject(err);
+          else resolve(out);
+        });
+      })
+    : rawOrGzipped;
+  const reader = new NbtReader(buf);
+  const rootType = reader.readUInt8() as NbtTagType;
+  if (rootType !== NbtTagType.Compound) {
+    throw new Error(`Expected root Compound tag, got ${rootType}`);
+  }
+  const name = reader.readString();
+  const payload = reader.readPayload(NbtTagType.Compound);
+  if (payload.type !== NbtTagType.Compound) {
+    throw new Error('Invalid root NBT payload');
+  }
+  return { name, root: payload.value };
+}
+
+export async function serializeNbtFileAsync(nbt: NbtRoot, gzip = true): Promise<Buffer> {
+  const writer = new NbtWriter();
+  writer.writeUInt8(NbtTagType.Compound);
+  writer.writeString(nbt.name);
+  writer.writePayload({ type: NbtTagType.Compound, value: nbt.root });
+  const raw = writer.toBuffer();
+  if (!gzip) return raw;
+  return await new Promise<Buffer>((resolve, reject) => {
+    zlib.gzip(raw, (err, out) => {
+      if (err) reject(err);
+      else resolve(out);
+    });
+  });
 }

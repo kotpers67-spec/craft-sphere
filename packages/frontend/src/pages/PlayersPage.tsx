@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, Suspense, lazy } from 'react';
 import {
   Users,
   Shield,
@@ -16,19 +16,25 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from '../components/Toast';
-import { PlayerInventoryModal } from '../components/PlayerInventoryModal';
 import { getLocalAvatarDataUri } from '../data/mcItemsAndEffects';
 import type { Player, ServerStatus } from '@craft-sphere/shared';
 
+const PlayerInventoryModal = lazy(() =>
+  import('../components/PlayerInventoryModal').then((m) => ({ default: m.PlayerInventoryModal }))
+);
+
 const NICK_REGEX = /^[a-zA-Z0-9_]{2,16}$/;
 
-export const PlayersPage: React.FC = () => {
+interface PlayersPageProps {
+  serverStatus?: ServerStatus;
+}
+
+export const PlayersPage: React.FC<PlayersPageProps> = ({ serverStatus = 'offline' }) => {
   const toast = useToast();
   const [activeTab, setActiveTab] = useState<'online' | 'offline' | 'ops' | 'whitelist' | 'banned'>('online');
   const [selectedPlayerName, setSelectedPlayerName] = useState<string | null>(null);
   const [newPlayerName, setNewPlayerName] = useState('');
   const [nickError, setNickError] = useState<string | null>(null);
-  const [serverStatus, setServerStatus] = useState<ServerStatus>('offline');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [playersData, setPlayersData] = useState<{
@@ -48,11 +54,7 @@ export const PlayersPage: React.FC = () => {
   const loadPlayers = useCallback(async () => {
     setIsRefreshing(true);
     try {
-      const [state, data] = await Promise.all([
-        api.getServerState(),
-        api.getPlayersData(),
-      ]);
-      setServerStatus(state.status);
+      const data = await api.getPlayersData();
       setPlayersData({
         ops: data.ops || [],
         whitelist: data.whitelist || [],
@@ -61,7 +63,6 @@ export const PlayersPage: React.FC = () => {
         offline: data.offline || [],
       });
     } catch {
-      // Исходное безопасное состояние без заглушек
       setPlayersData({ ops: [], whitelist: [], banned: [], online: [], offline: [] });
     } finally {
       setIsRefreshing(false);
@@ -122,7 +123,7 @@ export const PlayersPage: React.FC = () => {
       if (ok) {
         toast.success('Игрок исключен', `Игрок ${name} отключен от сервера`);
       } else {
-        toast.warning('Команда отправлена', `Команда kick ${name} передана серверу`);
+        toast.error('Не удалось исключить игрока', `Проверьте, что сервер запущен и ${name} в сети.`);
       }
       await loadPlayers();
     } catch {
@@ -135,8 +136,12 @@ export const PlayersPage: React.FC = () => {
   const handleBanFromOnline = async (name: string) => {
     setActionLoading(true);
     try {
-      await api.addPlayer('banned', name);
-      toast.success('Игрок заблокирован', `Игрок ${name} добавлен в бан-лист и исключен`);
+      const ok = await api.addPlayer('banned', name);
+      if (ok) {
+        toast.success('Игрок заблокирован', `Игрок ${name} добавлен в бан-лист и исключен`);
+      } else {
+        toast.error('Ошибка блокировки', `Не удалось добавить ${name} в бан-лист`);
+      }
       await loadPlayers();
     } catch {
       toast.error('Ошибка блокировки', `Не удалось забанить игрока ${name}`);
@@ -159,30 +164,38 @@ export const PlayersPage: React.FC = () => {
   return (
     <div className="space-y-6 max-w-4xl">
       {/* Header & Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
+      <div style={{ borderColor: 'var(--border-subtle)' }} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b">
         <div>
-          <h2 className="text-xl font-bold text-white tracking-tight flex items-center gap-2">
-            <Users className="w-5 h-5 text-blue-400" />
+          <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight flex items-center gap-2">
+            <Users className="w-5 h-5 text-blue-500" />
             <span>Управление игроками</span>
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[var(--text-muted)]">
             Реальные данные сервера: администраторы, списки доступа и активные подключения
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {/* Refresh button */}
           <button
             onClick={loadPlayers}
             disabled={isRefreshing}
-            className="p-2 rounded-xl bg-[#121417] hover:bg-white/5 border border-white/10 text-slate-400 hover:text-white transition-all disabled:opacity-50"
+            style={{
+              backgroundColor: 'var(--bg-card)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+            className="p-2 rounded-xl hover:bg-[var(--bg-subtle)] border hover:text-[var(--text-primary)] transition-all disabled:opacity-50"
             title="Обновить списки игроков"
           >
-            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-blue-400' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-blue-500' : ''}`} />
           </button>
 
           {/* Tab switcher */}
-          <div className="flex items-center gap-1 p-1 bg-[#121417] border border-white/10 rounded-xl">
+          <div
+            style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+            className="flex items-center flex-wrap gap-1 p-1 border rounded-xl"
+          >
             {[
               { id: 'online', label: `Онлайн (${playersData.online.length})`, icon: Signal },
               { id: 'offline', label: `Офлайн (${playersData.offline.length})`, icon: Users },
@@ -200,8 +213,8 @@ export const PlayersPage: React.FC = () => {
                   }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
                     activeTab === item.id
-                      ? 'bg-blue-600/20 text-blue-300 border border-blue-500/30 shadow-sm shadow-blue-500/10'
-                      : 'text-slate-400 hover:text-white border border-transparent'
+                      ? 'bg-blue-600/20 text-blue-500 border border-blue-500/30 shadow-sm shadow-blue-500/10'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -231,7 +244,12 @@ export const PlayersPage: React.FC = () => {
                   ? 'белый список (Whitelist)'
                   : 'бан-лист'
               }...`}
-              className="flex-1 bg-[#121417] border border-white/10 focus:border-blue-500 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none transition-colors"
+              style={{
+                backgroundColor: 'var(--bg-input)',
+                borderColor: 'var(--border-medium)',
+                color: 'var(--text-primary)',
+              }}
+              className="flex-1 border focus:border-blue-500 rounded-xl px-4 py-2.5 text-xs placeholder:text-[var(--text-muted)] focus:outline-none transition-colors"
             />
             <button
               type="submit"
@@ -252,23 +270,26 @@ export const PlayersPage: React.FC = () => {
       )}
 
       {/* Players List Container */}
-      <div className="bg-[#121417] border border-white/10 rounded-xl overflow-hidden divide-y divide-white/5">
+      <div
+        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+        className="border rounded-xl overflow-hidden divide-y divide-[var(--border-subtle)]"
+      >
         {currentList.map((player) => (
           <div
             key={player.name}
             onClick={() => setSelectedPlayerName(player.name)}
-            className="p-4 flex items-center justify-between hover:bg-white/5 transition-colors cursor-pointer"
+            className="p-4 flex items-center justify-between hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
           >
             <div className="flex items-center gap-3 min-w-0">
               <img
                 src={getLocalAvatarDataUri(player.name)}
                 alt={player.name}
-                className="w-10 h-10 rounded-lg bg-[#181b20] border border-white/10 shrink-0"
-                style={{ imageRendering: 'pixelated' }}
+                style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-subtle)', imageRendering: 'pixelated' }}
+                className="w-10 h-10 rounded-lg border shrink-0"
               />
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="font-bold text-sm text-white truncate">{player.name}</span>
+                  <span className="font-bold text-sm text-[var(--text-primary)] truncate">{player.name}</span>
                   {player.op && (
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
                       <Crown className="w-3 h-3" /> OP
@@ -347,47 +368,57 @@ export const PlayersPage: React.FC = () => {
 
         {/* Информативные пустые состояния без заглушек */}
         {currentList.length === 0 && (
-          <div className="p-12 text-center text-slate-400 space-y-3">
+          <div className="p-12 text-center text-[var(--text-muted)] space-y-3">
             {activeTab === 'online' ? (
               <>
-                <WifiOff className="w-10 h-10 mx-auto text-slate-500 stroke-[1.5]" />
+                <WifiOff className="w-10 h-10 mx-auto text-[var(--text-muted)] stroke-[1.5]" />
                 <div>
-                  <p className="text-sm font-semibold text-white">
+                  <p className="text-sm font-semibold text-[var(--text-primary)]">
                     {serverStatus === 'online' ? 'Игроков в сети нет' : 'Сервер выключен'}
                   </p>
-                  <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
+                  <p className="text-xs text-[var(--text-muted)] mt-1 max-w-sm mx-auto">
                     {serverStatus === 'online'
                       ? 'Сервер запущен и готов к подключениям. Подключитесь по локальному адресу или туннелю друзей.'
                       : 'Запустите сервер кнопкой в шапке программы, чтобы игроки могли подключиться и отобразиться в реальном времени.'}
                   </p>
                 </div>
               </>
+            ) : activeTab === 'offline' ? (
+              <>
+                <Users className="w-10 h-10 mx-auto text-[var(--text-muted)] stroke-[1.5]" />
+                <div>
+                  <p className="text-sm font-semibold text-[var(--text-primary)]">Офлайн-игроков пока нет</p>
+                  <p className="text-xs text-[var(--text-muted)] mt-1 max-w-sm mx-auto">
+                    Здесь появятся игроки, которые ранее заходили на этот сервер, но сейчас не в сети.
+                  </p>
+                </div>
+              </>
             ) : activeTab === 'ops' ? (
               <>
-                <Shield className="w-10 h-10 mx-auto text-slate-500 stroke-[1.5]" />
+                <Shield className="w-10 h-10 mx-auto text-[var(--text-muted)] stroke-[1.5]" />
                 <div>
-                  <p className="text-sm font-semibold text-white">Список операторов пуст</p>
-                  <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
+                  <p className="text-sm font-semibold text-[var(--text-primary)]">Список операторов пуст</p>
+                  <p className="text-xs text-[var(--text-muted)] mt-1 max-w-sm mx-auto">
                     На сервере нет назначенных администраторов. Введите свой никнейм выше, чтобы получить права оператора (OP) в игре.
                   </p>
                 </div>
               </>
             ) : activeTab === 'whitelist' ? (
               <>
-                <UserCheck className="w-10 h-10 mx-auto text-slate-500 stroke-[1.5]" />
+                <UserCheck className="w-10 h-10 mx-auto text-[var(--text-muted)] stroke-[1.5]" />
                 <div>
-                  <p className="text-sm font-semibold text-white">Белый список пуст</p>
-                  <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
+                  <p className="text-sm font-semibold text-[var(--text-primary)]">Белый список пуст</p>
+                  <p className="text-xs text-[var(--text-muted)] mt-1 max-w-sm mx-auto">
                     Если в Настройках включен параметр white-list, никто не сможет зайти на сервер, пока не будет добавлен в этот список.
                   </p>
                 </div>
               </>
             ) : (
               <>
-                <UserX className="w-10 h-10 mx-auto text-slate-500 stroke-[1.5]" />
+                <UserX className="w-10 h-10 mx-auto text-[var(--text-muted)] stroke-[1.5]" />
                 <div>
-                  <p className="text-sm font-semibold text-white">Заблокированных игроков нет</p>
-                  <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
+                  <p className="text-sm font-semibold text-[var(--text-primary)]">Заблокированных игроков нет</p>
+                  <p className="text-xs text-[var(--text-muted)] mt-1 max-w-sm mx-auto">
                     Список нарушителей пуст. Сервер открыт для честной игры.
                   </p>
                 </div>
@@ -397,10 +428,14 @@ export const PlayersPage: React.FC = () => {
         )}
       </div>
 
-      <PlayerInventoryModal
-        playerName={selectedPlayerName}
-        onClose={() => setSelectedPlayerName(null)}
-      />
+      {selectedPlayerName && (
+        <Suspense fallback={null}>
+          <PlayerInventoryModal
+            playerName={selectedPlayerName}
+            onClose={() => setSelectedPlayerName(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

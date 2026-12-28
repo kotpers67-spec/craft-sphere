@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-12-28T17:28:42.258Z",
+  "files": {
+    "playit.exe": {
+      "version": "2.1.1",
+      "source": "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-windows-x86_64-signed.exe",
+      "size": 7939168,
+      "sha256": "73839708c9d901dadc34689926cdefb5a32b7d4520110d37b037680eee5c94fc",
+      "authenticode": {
+        "status": "Valid",
+        "subject": "CN=Developed Methods LLC, O=Developed Methods LLC, L=Eugene, S=Oregon, C=US",
+        "thumbprint": "BCD02AF46716DF03E3F365EEB99D6D20B184495D"
+      }
+    },
+    "ciadpi.exe": {
+      "version": "0.17.3",
+      "source": "https://github.com/hufrea/byedpi/releases/download/v0.17.3/byedpi-17.3-x86_64-w64.zip",
+      "size": 129024,
+      "sha256": "eb53ceeeb981cc6735ac24bb1e51e725280b86630e80fdf19ddc4ee4a5b54ef4",
+      "archiveSha256": "70d2c94147193cb915f9c6eb5144b8d404dacbcfa90bda2383b6b211afafa456"
+    },
+    "craft-sphere-cli.exe": {
+      "version": "1.5.0",
+      "source": "local:packages/rust-core",
+      "size": 3180032,
+      "sha256": "ff060c6a2d640ba2248a8c58115f774f82ae2089288b57a8aaadb3f6368a7549"
+    }
+  }
+}

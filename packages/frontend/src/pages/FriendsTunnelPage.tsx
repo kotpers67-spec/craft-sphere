@@ -41,6 +41,8 @@ import type { TunnelStatus, TunnelType } from '@craft-sphere/shared';
 interface FriendsTunnelPageProps {
   tunnel: TunnelStatus;
   gameVersion: string;
+  serverStatus?: string;
+  serverTps?: number | null;
   discordWebhookUrl?: string;
   onSaveWebhook?: (url: string) => void;
 }
@@ -48,6 +50,8 @@ interface FriendsTunnelPageProps {
 export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
   tunnel,
   gameVersion,
+  serverStatus = 'offline',
+  serverTps = null,
   discordWebhookUrl: initialWebhook = '',
   onSaveWebhook,
 }) => {
@@ -60,8 +64,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
   const [isEditingTag, setIsEditingTag] = useState(false);
   const [tagInput, setTagInput] = useState(myTag);
   const [newFriendInput, setNewFriendInput] = useState('');
-  const [relayUrl, setRelayUrl] = useState(friendsService.getRelayUrl() || 'https://craftsphere-render-relay.onrender.com');
-  const [isSavingRelay, setIsSavingRelay] = useState(false);
+  const relayUrl = friendsService.getRelayUrl();
   const [joinModalCode, setJoinModalCode] = useState('');
 
   // Room state
@@ -82,19 +85,25 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
   const [installingVpnId, setInstallingVpnId] = useState<string | null>(null);
   const [vpnInstallPercent, setVpnInstallPercent] = useState<number>(0);
   const [customVpnIp, setCustomVpnIp] = useState<string>('');
-  const [roomCode, setRoomCode] = useState<string>(tunnel.roomCode || tunnel.p2pRoom?.roomCode || '1ZEPE3');
+  const [roomCode, setRoomCode] = useState<string>(tunnel.roomCode || tunnel.p2pRoom?.roomCode || '');
   const [byeDpiEnabled, setByeDpiEnabled] = useState<boolean>(false);
   const [relayStatus, setRelayStatus] = useState<'online' | 'waking_up' | 'offline' | 'error'>('waking_up');
   const [webhookUrl, setWebhookUrl] = useState(initialWebhook);
   const [showWebhookHelp, setShowWebhookHelp] = useState(false);
   const [webhookSent, setWebhookSent] = useState(false);
   const [ztNetworkId, setZtNetworkId] = useState<string>(() => {
-    return localStorage.getItem('craftsphere_zt_network_id') || '8056c2e21c000001';
+    return localStorage.getItem('craftsphere_zt_network_id') || '';
   });
   const [isEditingZtId, setIsEditingZtId] = useState(false);
   const [ztIdInput, setZtIdInput] = useState(ztNetworkId);
   const [copiedZtId, setCopiedZtId] = useState(false);
   const toast = useToast();
+
+  useEffect(() => {
+    if (initialWebhook && !webhookUrl) {
+      setWebhookUrl(initialWebhook);
+    }
+  }, [initialWebhook]);
 
   useEffect(() => {
     const electronApi = (window as any).craftSphere || (window as any).electronAPI;
@@ -167,46 +176,38 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
     return () => clearInterval(interval);
   }, [cleanRelayUrl, roomCode, serverAddress, gameVersion, protocol, myTag]);
 
-  const [connectedPeers, setConnectedPeers] = useState(
-    tunnel.p2pRoom?.peers?.length
-      ? tunnel.p2pRoom.peers.map((p) => ({
-          name: p.nickname,
-          isHost: p.isHost,
-          ping: p.pingMs,
-          status: p.isHost ? 'Готов' : 'В игре',
-        }))
-      : [{ name: 'Вы (Хост)', isHost: true, ping: 0, status: 'Готов' }]
-  );
+  const connectedPeers = tunnel.p2pRoom?.peers?.length
+    ? tunnel.p2pRoom.peers.map((p) => ({
+        name: p.nickname,
+        isHost: p.isHost,
+        ping: p.pingMs,
+        status: p.isHost ? 'Хост' : `${p.pingMs} мс`,
+      }))
+    : [{ name: 'Вы (Хост)', isHost: true, ping: 0, status: 'Хост' }];
 
   const handleRegenerateRoomCode = async () => {
     const previousCode = roomCode;
     setIsRegenerating(true);
     try {
+      const res = await api.authFetch(`${getApiBase()}/tunnel/room/regenerate`, { method: 'POST' });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      const nextCode = data?.p2pRoom?.roomCode || data?.roomCode;
+      if (!nextCode) {
+        throw new Error('Бэкенд не вернул новый код комнаты');
+      }
       if (previousCode) {
-        await friendsService.deregisterRoom(previousCode, cleanRelayUrl);
+        await friendsService.deregisterRoom(previousCode, cleanRelayUrl).catch(() => {});
       }
-      const res = await fetch(`${getApiBase()}/tunnel/room/regenerate`, { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.p2pRoom?.roomCode) {
-          setRoomCode(data.p2pRoom.roomCode);
-          toast.success('Сгенерирован новый код', data.p2pRoom.roomCode);
-          return;
-        }
-      }
-    } catch {
-      // Резервная клиентская генерация
+      setRoomCode(nextCode);
+      toast.success('Сгенерирован новый код', nextCode);
+    } catch (err: any) {
+      toast.error('Ошибка генерации кода', err?.message || 'Не удалось связаться с локальным бэкендом');
     } finally {
       setIsRegenerating(false);
     }
-
-    const chars = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-    let code6 = '';
-    for (let i = 0; i < 6; i++) {
-      code6 += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    setRoomCode(code6);
-    toast.success('Сгенерирован новый 6-значный код', code6);
   };
 
   const refreshVpnAdapters = async () => {
@@ -349,16 +350,6 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
     toast.success('Тег обновлен', friendsService.getMyTag());
   };
 
-  const handleSaveRelay = () => {
-    setIsSavingRelay(true);
-    friendsService.setRelayUrl(relayUrl.trim());
-    friendsService.checkFriendsStatuses();
-    setTimeout(() => {
-      setIsSavingRelay(false);
-      toast.success('Адрес сохранен', 'Служба синхронизирована с Render Relay');
-    }, 600);
-  };
-
   const handleJoinFriendGame = (friend: FriendItem) => {
     if (friend.roomCode) {
       setJoinModalCode(friend.roomCode);
@@ -370,39 +361,45 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
   };
 
   const handleSendWebhook = async () => {
-    if (!webhookUrl.trim()) {
-      toast.error('Введите URL вебхука', 'Ссылка должна начинаться с https://discord.com/api/webhooks/...');
+    const trimmed = webhookUrl.trim();
+    if (!/^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+$/i.test(trimmed)) {
+      toast.error('Некорректный URL вебхука', 'Ссылка должна быть вида https://discord.com/api/webhooks/<id>/<token>');
       return;
     }
     setWebhookSent(true);
     try {
-      if (onSaveWebhook) onSaveWebhook(webhookUrl.trim());
-      if (webhookUrl.includes('discord.com/api/webhooks')) {
-        await fetch(webhookUrl.trim(), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            username: 'CraftSphere Monitor',
-            avatar_url: 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/diamond.png',
-            embeds: [
-              {
-                title: '🟢 Minecraft Сервер Онлайн!',
-                description: `Сервер запущен и ожидает игроков.\n\n**📌 Адрес:** \`${serverAddress}\`\n**🔑 Код CraftSphere:** \`${roomCode}\`\n**⚡ Версия:** \`${gameVersion}\``,
-                color: 0x2563eb,
-                fields: [
-                  { name: 'Статус', value: 'Онлайн (20 TPS)', inline: true },
-                  { name: 'Сеть', value: protocol.toUpperCase(), inline: true },
-                ],
-                footer: { text: 'CraftSphere Multiplayer' },
-                timestamp: new Date().toISOString(),
-              },
-            ],
-          }),
-        });
+      if (onSaveWebhook) onSaveWebhook(trimmed);
+      const tpsText =
+        typeof serverTps === 'number' && Number.isFinite(serverTps)
+          ? `${serverTps.toFixed(1)} TPS`
+          : 'нет данных TPS';
+      const statusLabel = serverStatus === 'online' ? `Онлайн (${tpsText})` : 'Офлайн';
+      const res = await fetch(trimmed, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'CraftSphere Monitor',
+          embeds: [
+            {
+              title: serverStatus === 'online' ? 'Minecraft сервер онлайн' : 'Тестовое уведомление CraftSphere',
+              description: `**Адрес:** \`${serverAddress}\`\n**Код CraftSphere:** \`${roomCode || '—'}\`\n**Версия:** \`${gameVersion}\``,
+              color: serverStatus === 'online' ? 0x10b981 : 0x2563eb,
+              fields: [
+                { name: 'Статус', value: statusLabel, inline: true },
+                { name: 'Сеть', value: protocol.toUpperCase(), inline: true },
+              ],
+              footer: { text: 'CraftSphere Multiplayer' },
+              timestamp: new Date().toISOString(),
+            },
+          ],
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`Discord вернул HTTP ${res.status}`);
       }
       toast.success('Тестовое уведомление отправлено!', 'Проверьте ваш Discord канал');
-    } catch {
-      toast.error('Ошибка отправки', 'Проверьте ссылку вебхука');
+    } catch (err: any) {
+      toast.error('Ошибка отправки', err?.message || 'Проверьте ссылку вебхука и сеть');
     } finally {
       setTimeout(() => setWebhookSent(false), 2000);
     }
@@ -420,7 +417,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
               subTab === 'friends'
                 ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
-                : 'bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white'
+                : 'bg-white/5 hover:bg-white/10 text-slate-400 hover:text-[var(--text-primary)]'
             }`}
           >
             <Users className="w-4 h-4" />
@@ -437,7 +434,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
               subTab === 'room'
                 ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
-                : 'bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white'
+                : 'bg-white/5 hover:bg-white/10 text-slate-400 hover:text-[var(--text-primary)]'
             }`}
           >
             <Radio className="w-4 h-4" />
@@ -466,7 +463,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
           {/* Identity & Add Friend Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* My Player Tag */}
-            <div className="bg-[#121417] border border-white/10 rounded-2xl p-5 flex flex-col justify-between space-y-3">
+            <div className="bg-[var(--bg-card)] border border-white/10 rounded-2xl p-5 flex flex-col justify-between space-y-3">
               <div className="space-y-1">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                   Ваш персональный тег
@@ -476,14 +473,14 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                 </p>
               </div>
 
-              <div className="flex items-center justify-between gap-2 bg-[#090b0e] p-3 rounded-xl border border-white/10">
+              <div className="flex items-center justify-between gap-2 bg-[var(--bg-input)] p-3 rounded-xl border border-white/10">
                 {isEditingTag ? (
                   <div className="flex items-center gap-2 flex-1">
                     <input
                       type="text"
                       value={tagInput}
                       onChange={(e) => setTagInput(e.target.value.toUpperCase())}
-                      className="bg-[#151921] border border-blue-500 rounded-lg px-2.5 py-1 text-xs text-white font-mono uppercase focus:outline-none flex-1"
+                      className="bg-[var(--bg-input)] border border-blue-500 rounded-lg px-2.5 py-1 text-xs text-[var(--text-primary)] font-mono uppercase focus:outline-none flex-1"
                     />
                     <button
                       onClick={handleSaveMyTag}
@@ -507,7 +504,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                           await copyToClipboard(myTag);
                           toast.success('Тег скопирован', myTag);
                         }}
-                        className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition-colors"
+                        className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-[var(--text-primary)] transition-colors"
                         title="Скопировать тег"
                       >
                         <Copy className="w-4 h-4" />
@@ -519,13 +516,13 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
             </div>
 
             {/* Add Friend Form */}
-            <div className="bg-[#121417] border border-white/10 rounded-2xl p-5 flex flex-col justify-between space-y-3">
+            <div className="bg-[var(--bg-card)] border border-white/10 rounded-2xl p-5 flex flex-col justify-between space-y-3">
               <div className="space-y-1">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                   Добавить друга
                 </span>
                 <p className="text-xs text-slate-400">
-                  Введите тег друга (например <code className="text-white">ALEX#7721</code> или имя):
+                  Введите тег друга (например <code className="text-[var(--text-primary)]">ALEX#7721</code> или имя):
                 </p>
               </div>
 
@@ -535,7 +532,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                   value={newFriendInput}
                   onChange={(e) => setNewFriendInput(e.target.value.toUpperCase())}
                   placeholder="STEVE#1234"
-                  className="flex-1 bg-[#090b0e] border border-white/10 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 font-mono focus:outline-none uppercase"
+                  className="flex-1 bg-[var(--bg-input)] border border-white/10 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-xs text-[var(--text-primary)] placeholder-slate-500 font-mono focus:outline-none uppercase"
                 />
                 <button
                   type="submit"
@@ -560,7 +557,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => friendsService.checkFriendsStatuses()}
-                  className="text-[11px] px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition-colors flex items-center gap-1.5"
+                  className="text-[11px] px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-[var(--text-primary)] transition-colors flex items-center gap-1.5"
                   title="Обновить статусы сейчас"
                 >
                   <RefreshCw className="w-3.5 h-3.5 text-blue-400" />
@@ -570,7 +567,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
             </div>
 
             {friends.length === 0 ? (
-              <div className="p-8 rounded-2xl bg-[#121417] border border-dashed border-white/10 text-center space-y-2">
+              <div className="p-8 rounded-2xl bg-[var(--bg-card)] border border-dashed border-white/10 text-center space-y-2">
                 <UserX className="w-8 h-8 text-slate-500 mx-auto" />
                 <p className="text-sm font-semibold text-slate-300">Список друзей пока пуст</p>
                 <p className="text-xs text-slate-500">
@@ -582,7 +579,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                 {friends.map((friend) => (
                   <div
                     key={friend.tag}
-                    className="p-4 rounded-xl bg-[#121417] border border-white/10 flex flex-col justify-between gap-3 hover:border-white/20 transition-all"
+                    className="p-4 rounded-xl bg-[var(--bg-card)] border border-white/10 flex flex-col justify-between gap-3 hover:border-white/20 transition-all"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
@@ -591,7 +588,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="font-bold text-sm text-white truncate">
+                            <span className="font-bold text-sm text-[var(--text-primary)] truncate">
                               {friend.nickname}
                             </span>
                             <span className="font-mono text-[10px] text-slate-400 bg-white/5 px-1.5 py-0.5 rounded">
@@ -630,7 +627,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
 
                     {/* Server Info & Quick Join */}
                     {friend.isPlaying && (
-                      <div className="p-3 rounded-lg bg-[#171d26] border border-blue-500/20 space-y-2">
+                      <div className="p-3 rounded-lg bg-[var(--bg-panel)] border border-blue-500/20 space-y-2">
                         <div className="flex items-center justify-between text-xs">
                           <span className="text-slate-300 font-medium truncate">
                             {friend.serverName || 'Minecraft Сервер'}
@@ -657,7 +654,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                                 await copyToClipboard(friend.roomCode!);
                                 toast.success('Код скопирован', friend.roomCode!);
                               }}
-                              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white text-xs font-mono"
+                              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-[var(--text-primary)] text-xs font-mono"
                               title="Скопировать код комнаты"
                             >
                               <Copy className="w-3.5 h-3.5" />
@@ -673,10 +670,10 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
           </div>
 
           {/* Компактный переключатель ByeDPI (без публичной плашки Render.com) */}
-          <div className="p-4 rounded-xl bg-[#121417] border border-white/10 flex items-center justify-between gap-3">
+          <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-white/10 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-xs text-slate-300">
               <Shield className={`w-4 h-4 ${byeDpiEnabled ? 'text-emerald-400' : 'text-slate-400'}`} />
-              <span className="font-semibold text-white">Модуль ByeDPI</span>
+              <span className="font-semibold text-[var(--text-primary)]">Модуль ByeDPI</span>
               <span className="text-[11px] text-slate-400">
                 {byeDpiEnabled ? 'Включён' : 'Выключен'}
               </span>
@@ -684,13 +681,13 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
             <button
               type="button"
               onClick={async () => {
-                const electronApi = (window as any).craftSphere || (window as any).electronAPI;
+                const electronApi = window.craftSphere || window.electronAPI;
                 if (electronApi?.toggleByeDpi) {
                   const nextState = await electronApi.toggleByeDpi(!byeDpiEnabled);
                   setByeDpiEnabled(Boolean(nextState));
-                  toast.info('ByeDPI', nextState ? 'ByeDPI включён' : 'ByeDPI выключен');
+                  toast.info('ByeDPI', nextState ? 'ByeDPI включён' : 'ByeDPI выключен (или не прошёл проверку SOCKS5)');
                 } else {
-                  setByeDpiEnabled((prev) => !prev);
+                  toast.warning('Недоступно в браузере', 'Управление модулем ByeDPI работает только в десктопном приложении CraftSphere.');
                 }
               }}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
@@ -709,14 +706,14 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
       {subTab === 'room' && (
         <div className="space-y-6">
           {/* Hero P2P Room Card */}
-          <div className="bg-[#12141a] border border-white/10 rounded-xl p-6 md:p-8 relative overflow-hidden">
+          <div className="bg-[var(--bg-card)] border border-white/10 rounded-xl p-6 md:p-8 relative overflow-hidden">
             <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/25 text-blue-300 text-xs font-semibold">
                   <Radio className="w-3.5 h-3.5 text-blue-400" />
                   <span>Встроенная P2P Комната CraftSphere Direct</span>
                 </div>
-                <h2 className="text-2xl font-bold text-white tracking-tight">
+                <h2 className="text-2xl font-bold text-[var(--text-primary)] tracking-tight">
                   Игра с друзьями без сторонних программ
                 </h2>
                 <p className="text-xs text-slate-300 max-w-xl leading-relaxed">
@@ -725,14 +722,14 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
               </div>
 
               {/* Quick Room Code Box */}
-              <div className="bg-[#090a0c] border border-white/10 rounded-2xl p-4 shrink-0 flex flex-col gap-2.5 min-w-[300px]">
+              <div className="bg-[var(--bg-input)] border border-white/10 rounded-2xl p-4 shrink-0 flex flex-col gap-2.5 min-w-[300px]">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                   Код вашей комнаты
                 </span>
 
-                <div className="flex items-center justify-between gap-2 bg-[#14171c] px-3.5 py-2.5 rounded-xl border border-white/10">
-                  <span className="font-mono text-lg font-black text-blue-400 tracking-wider">
-                    {roomCode}
+                <div className="flex items-center justify-between gap-2 bg-[var(--bg-panel)] px-3.5 py-2.5 rounded-xl border border-white/10">
+                  <span className="font-mono text-lg font-black text-blue-500 tracking-wider">
+                    {roomCode || '—'}
                   </span>
                   <div className="flex items-center gap-1">
                     <button
@@ -745,7 +742,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                     </button>
                     <button
                       onClick={copyRoomCode}
-                      className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition-colors"
+                      className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-[var(--text-primary)] transition-colors"
                       title="Скопировать код"
                     >
                       {copiedCode ? <Check className="w-4 h-4 text-blue-400" /> : <Copy className="w-4 h-4" />}
@@ -753,12 +750,12 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 bg-[#14171c] px-3 py-1.5 rounded-lg border border-white/5 text-[11px] font-mono text-slate-300">
+                <div className="flex items-center gap-1.5 bg-[var(--bg-panel)] px-3 py-1.5 rounded-lg border border-white/5 text-[11px] font-mono text-slate-300">
                   <span className="truncate flex-1 select-all">{shareLink}</span>
                   {isWebUrl(shareLink) && (
                     <button
                       onClick={() => openExternalUrl(shareLink)}
-                      className="p-1 rounded hover:bg-white/10 text-sky-400 hover:text-white transition-colors"
+                      className="p-1 rounded hover:bg-white/10 text-sky-400 hover:text-[var(--text-primary)] transition-colors"
                       title="Открыть в браузере"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
@@ -769,7 +766,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                 <div className="flex items-center gap-2">
                   <button
                     onClick={copyRoomLink}
-                    className="flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-xs transition-all flex items-center justify-center gap-1.5"
+                    className="flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-[var(--text-primary)] font-semibold text-xs transition-all flex items-center justify-center gap-1.5"
                   >
                     {copiedLink ? <Check className="w-3.5 h-3.5 text-blue-400" /> : <Share2 className="w-3.5 h-3.5" />}
                     <span>{copiedLink ? 'Скопировано!' : 'Ссылка'}</span>
@@ -811,8 +808,8 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                   onClick={() => handleSelectProtocol('playit')}
                   className={`cursor-pointer p-4 rounded-xl border transition-all flex flex-col justify-between ${
                     protocol === 'playit'
-                      ? 'bg-[#151a22] border-emerald-500 ring-1 ring-emerald-500/30'
-                      : 'bg-[#121417] border-white/10 hover:border-white/20'
+                      ? 'bg-[var(--bg-card-hover)] border-emerald-500 ring-1 ring-emerald-500/30'
+                      : 'bg-[var(--bg-card)] border-white/10 hover:border-white/20'
                   }`}
                 >
                   <div className="space-y-1.5">
@@ -824,7 +821,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                         {tunnel.type === 'playit' && tunnel.isOnline ? 'Активен' : 'Туннель'}
                       </span>
                     </div>
-                    <h4 className="font-bold text-white text-sm">Playit.gg</h4>
+                    <h4 className="font-bold text-[var(--text-primary)] text-sm">Playit.gg</h4>
                     <p className="text-[11px] text-slate-400 leading-relaxed">
                       Внешний адрес без настройки роутера. Требует привязки агента в браузере на playit.gg.
                     </p>
@@ -839,8 +836,8 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                   onClick={() => handleSelectProtocol('zerotier')}
                   className={`cursor-pointer p-4 rounded-xl border transition-all flex flex-col justify-between ${
                     protocol === 'zerotier'
-                      ? 'bg-[#151a22] border-emerald-500 ring-1 ring-emerald-500/30'
-                      : 'bg-[#121417] border-white/10 hover:border-white/20'
+                      ? 'bg-[var(--bg-card-hover)] border-emerald-500 ring-1 ring-emerald-500/30'
+                      : 'bg-[var(--bg-card)] border-white/10 hover:border-white/20'
                   }`}
                 >
                   <div className="space-y-1.5">
@@ -852,7 +849,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                         L2 LAN
                       </span>
                     </div>
-                    <h4 className="font-bold text-white text-sm">ZeroTier L2</h4>
+                    <h4 className="font-bold text-[var(--text-primary)] text-sm">ZeroTier L2</h4>
                     <p className="text-[11px] text-slate-400 leading-relaxed">
                       Виртуальный L2 коммутатор через локальный клиент ZeroTier One.
                     </p>
@@ -865,8 +862,8 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                   onClick={() => handleSelectProtocol('upnp')}
                   className={`cursor-pointer p-4 rounded-xl border transition-all flex flex-col justify-between ${
                     protocol === 'upnp'
-                      ? 'bg-[#151a22] border-emerald-500 ring-1 ring-emerald-500/30'
-                      : 'bg-[#121417] border-white/10 hover:border-white/20'
+                      ? 'bg-[var(--bg-card-hover)] border-emerald-500 ring-1 ring-emerald-500/30'
+                      : 'bg-[var(--bg-card)] border-white/10 hover:border-white/20'
                   }`}
                 >
                   <div className="space-y-1.5">
@@ -878,7 +875,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                         Прямой роутер
                       </span>
                     </div>
-                    <h4 className="font-bold text-white text-sm">UPnP Проброс</h4>
+                    <h4 className="font-bold text-[var(--text-primary)] text-sm">UPnP Проброс</h4>
                     <p className="text-[11px] text-slate-400 leading-relaxed">
                       Реальный проброс порта на роутере по SSDP/IGD (при наличии белого IP).
                     </p>
@@ -891,8 +888,8 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                   onClick={() => handleSelectVpnProvider('radmin')}
                   className={`cursor-pointer p-4 rounded-xl border transition-all flex flex-col justify-between ${
                     protocol === 'vpn' && vpnProvider === 'radmin'
-                      ? 'bg-[#151a22] border-emerald-500 ring-1 ring-emerald-500/30'
-                      : 'bg-[#121417] border-white/10 hover:border-white/20'
+                      ? 'bg-[var(--bg-card-hover)] border-emerald-500 ring-1 ring-emerald-500/30'
+                      : 'bg-[var(--bg-card)] border-white/10 hover:border-white/20'
                   }`}
                 >
                   <div className="space-y-1.5">
@@ -904,7 +901,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                         Вшит в Setup
                       </span>
                     </div>
-                    <h4 className="font-bold text-white text-sm">Radmin VPN</h4>
+                    <h4 className="font-bold text-[var(--text-primary)] text-sm">Radmin VPN</h4>
                     <p className="text-[11px] text-slate-400 leading-relaxed">
                       Игровая локальная сеть без регистрации и ограничений (подсеть 26.x.x.x).
                     </p>
@@ -921,8 +918,8 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                   onClick={() => handleSelectVpnProvider('hamachi')}
                   className={`cursor-pointer p-4 rounded-xl border transition-all flex flex-col justify-between ${
                     protocol === 'vpn' && vpnProvider === 'hamachi'
-                      ? 'bg-[#151a22] border-emerald-500 ring-1 ring-emerald-500/30'
-                      : 'bg-[#121417] border-white/10 hover:border-white/20'
+                      ? 'bg-[var(--bg-card-hover)] border-emerald-500 ring-1 ring-emerald-500/30'
+                      : 'bg-[var(--bg-card)] border-white/10 hover:border-white/20'
                   }`}
                 >
                   <div className="space-y-1.5">
@@ -934,7 +931,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                         25.x.x.x
                       </span>
                     </div>
-                    <h4 className="font-bold text-white text-sm">LogMeIn Hamachi</h4>
+                    <h4 className="font-bold text-[var(--text-primary)] text-sm">LogMeIn Hamachi</h4>
                     <p className="text-[11px] text-slate-400 leading-relaxed">
                       Классическая виртуальная LAN-сеть для совместной игры (подсеть 25.x.x.x).
                     </p>
@@ -951,8 +948,8 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                   onClick={() => handleSelectVpnProvider('tailscale')}
                   className={`cursor-pointer p-4 rounded-xl border transition-all flex flex-col justify-between ${
                     protocol === 'vpn' && (vpnProvider === 'tailscale' || vpnProvider === 'any')
-                      ? 'bg-[#151a22] border-emerald-500 ring-1 ring-emerald-500/30'
-                      : 'bg-[#121417] border-white/10 hover:border-white/20'
+                      ? 'bg-[var(--bg-card-hover)] border-emerald-500 ring-1 ring-emerald-500/30'
+                      : 'bg-[var(--bg-card)] border-white/10 hover:border-white/20'
                   }`}
                 >
                   <div className="space-y-1.5">
@@ -964,7 +961,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                         Mesh VPN
                       </span>
                     </div>
-                    <h4 className="font-bold text-white text-sm">Tailscale / WireGuard</h4>
+                    <h4 className="font-bold text-[var(--text-primary)] text-sm">Tailscale / WireGuard</h4>
                     <p className="text-[11px] text-slate-400 leading-relaxed">
                       Автоматически определяет адаптеры Tailscale (100.x), WireGuard и OpenVPN.
                     </p>
@@ -981,8 +978,8 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                   onClick={() => handleSelectProtocol('lan')}
                   className={`cursor-pointer p-4 rounded-xl border transition-all flex flex-col justify-between ${
                     protocol === 'lan'
-                      ? 'bg-[#151a22] border-emerald-500 ring-1 ring-emerald-500/30'
-                      : 'bg-[#121417] border-white/10 hover:border-white/20'
+                      ? 'bg-[var(--bg-card-hover)] border-emerald-500 ring-1 ring-emerald-500/30'
+                      : 'bg-[var(--bg-card)] border-white/10 hover:border-white/20'
                   }`}
                 >
                   <div className="space-y-1.5">
@@ -994,7 +991,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                         Локальная сеть
                       </span>
                     </div>
-                    <h4 className="font-bold text-white text-sm">LAN / Direct IP</h4>
+                    <h4 className="font-bold text-[var(--text-primary)] text-sm">LAN / Direct IP</h4>
                     <p className="text-[11px] text-slate-400 leading-relaxed">
                       Локальный IPv4 адрес для игры в одной Wi-Fi / Ethernet сети.
                     </p>
@@ -1007,9 +1004,9 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
 
               {/* Playit.gg Registration / Claim Panel */}
               {protocol === 'playit' && (
-                <div className="p-4 rounded-xl bg-[#121417] border border-sky-500/30 space-y-3">
+                <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-sky-500/30 space-y-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="text-xs font-bold text-white flex items-center gap-2">
+                    <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-2">
                       <Globe className="w-4 h-4 text-sky-400" />
                       <span>Playit.gg — регистрация и статус туннеля</span>
                     </div>
@@ -1058,9 +1055,9 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
               )}
 
               {protocol === 'vpn' && (
-                <div className="p-4 rounded-xl bg-[#121417] border border-emerald-500/30 space-y-3">
+                <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-emerald-500/30 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-xs font-bold text-white flex items-center gap-2">
+                    <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-2">
                       <Shield className="w-4 h-4 text-emerald-400" />
                       <span>Обнаруженные VPN-адаптеры</span>
                     </div>
@@ -1087,7 +1084,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                           className={`p-2.5 rounded-lg border text-left text-xs transition-colors ${
                             tunnel.address?.startsWith(ad.ip)
                               ? 'bg-emerald-500/15 border-emerald-500 text-white'
-                              : 'bg-[#090b0e] border-white/10 text-slate-300 hover:border-white/25'
+                              : 'bg-[var(--bg-input)] border-white/10 text-slate-300 hover:border-white/25'
                           }`}
                         >
                           <div className="font-semibold">{ad.provider}</div>
@@ -1108,7 +1105,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                       value={customVpnIp}
                       onChange={(e) => setCustomVpnIp(e.target.value)}
                       placeholder="Например: 26.123.45.67"
-                      className="flex-1 bg-[#090b0e] border border-white/10 rounded-lg px-3 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-emerald-500"
+                      className="flex-1 bg-[var(--bg-input)] border border-white/10 rounded-lg px-3 py-1.5 font-mono text-xs text-[var(--text-primary)] focus:outline-none focus:border-emerald-500"
                     />
                     <button
                       type="button"
@@ -1130,11 +1127,11 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                         return (
                           <div
                             key={prov.id}
-                            className="p-3 rounded-lg bg-[#090b0e] border border-white/10 flex flex-col justify-between gap-2"
+                            className="p-3 rounded-lg bg-[var(--bg-input)] border border-white/10 flex flex-col justify-between gap-2"
                           >
                             <div className="space-y-1">
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-bold text-white">{prov.name}</span>
+                                <span className="text-xs font-bold text-[var(--text-primary)]">{prov.name}</span>
                                 <span
                                   className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
                                     prov.detectedIp
@@ -1188,7 +1185,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                                   type="button"
                                   disabled={isDownloading}
                                   onClick={() => handleInstallVpn(prov.id)}
-                                  className="flex-1 py-1.5 rounded-md bg-white/10 hover:bg-white/15 text-white text-[11px] font-semibold disabled:opacity-50"
+                                  className="flex-1 py-1.5 rounded-md bg-white/10 hover:bg-white/15 text-[var(--text-primary)] text-[11px] font-semibold disabled:opacity-50"
                                 >
                                   {isDownloading ? `Скачивание ${vpnInstallPercent}%` : 'Скачать и установить'}
                                 </button>
@@ -1210,10 +1207,10 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
             </div>
 
             {/* Room Participants Widget */}
-            <div className="bg-[#121417] border border-white/10 rounded-2xl p-5 flex flex-col justify-between space-y-4">
+            <div className="bg-[var(--bg-card)] border border-white/10 rounded-2xl p-5 flex flex-col justify-between space-y-4">
               <div className="space-y-3">
                 <div className="flex items-center justify-between pb-3 border-b border-white/10">
-                  <span className="text-xs font-bold text-white flex items-center gap-2">
+                  <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-2">
                     <Users className="w-4 h-4 text-blue-400" />
                     Игроки в комнате ({connectedPeers.length})
                   </span>
@@ -1228,7 +1225,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <UserCheck className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                        <span className="font-bold text-white truncate">{peer.name}</span>
+                        <span className="font-bold text-[var(--text-primary)] truncate">{peer.name}</span>
                       </div>
                       <span className="text-[11px] font-mono text-blue-400">{peer.status}</span>
                     </div>
@@ -1240,7 +1237,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
 
           {/* ZeroTier L2 Network ID & Status Block */}
           {protocol === 'zerotier' && (
-            <div className="bg-[#121417] border border-emerald-500/30 rounded-2xl p-5 space-y-4">
+            <div className="bg-[var(--bg-card)] border border-emerald-500/30 rounded-2xl p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
@@ -1248,7 +1245,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="font-bold text-white text-sm">ZeroTier Virtual L2 Network</h3>
+                      <h3 className="font-bold text-[var(--text-primary)] text-sm">ZeroTier Virtual L2 Network</h3>
                       <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-white/10">
                         {tunnel.isOnline && tunnel.type === 'zerotier' ? (
                           <span className="inline-flex items-center gap-1.5 text-emerald-400">
@@ -1270,7 +1267,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                 </div>
               </div>
 
-              <div className="bg-[#090b0e] border border-white/10 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="bg-[var(--bg-input)] border border-white/10 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1 flex-1">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
                     16-значный Network ID сети ZeroTier
@@ -1282,16 +1279,26 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                         value={ztIdInput}
                         maxLength={16}
                         onChange={(e) => setZtIdInput(e.target.value.toLowerCase().replace(/[^0-9a-f]/g, ''))}
-                        className="bg-[#151921] border border-emerald-500 rounded-lg px-3 py-1 text-xs text-white font-mono focus:outline-none flex-1"
+                        className="bg-[var(--bg-input)] border border-emerald-500 rounded-lg px-3 py-1 text-xs text-[var(--text-primary)] font-mono focus:outline-none flex-1"
                         placeholder="8056c2e21c000001"
                       />
                       <button
-                        onClick={() => {
+                        onClick={async () => {
                           if (ztIdInput.length === 16) {
-                            setZtNetworkId(ztIdInput);
-                            localStorage.setItem('craftsphere_zt_network_id', ztIdInput);
-                            setIsEditingZtId(false);
-                            toast.success('ZeroTier ID сохранен', ztIdInput);
+                            try {
+                              await api.joinZeroTierNetwork(ztIdInput);
+                              await api.updateTunnelConfig({
+                                enabled: true,
+                                type: 'zerotier',
+                                networkId: ztIdInput,
+                              });
+                              setZtNetworkId(ztIdInput);
+                              localStorage.setItem('craftsphere_zt_network_id', ztIdInput);
+                              setIsEditingZtId(false);
+                              toast.success('ZeroTier подключен', ztIdInput);
+                            } catch (err: any) {
+                              toast.error('Ошибка ZeroTier', err?.message || 'Не удалось сохранить и подключить сеть ZeroTier');
+                            }
                           } else {
                             toast.warning('Неверная длина', 'ZeroTier Network ID должен состоять ровно из 16 hex-символов');
                           }
@@ -1314,7 +1321,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                       </span>
                       <button
                         onClick={() => setIsEditingZtId(true)}
-                        className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-[10px] text-slate-400 hover:text-white transition-colors"
+                        className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-[10px] text-slate-400 hover:text-[var(--text-primary)] transition-colors"
                       >
                         Изменить
                       </button>
@@ -1343,16 +1350,16 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
           )}
 
           {/* Discord Webhook Helper */}
-          <div className="bg-[#121417] border border-white/10 rounded-2xl p-6 space-y-4">
+          <div className="bg-[var(--bg-card)] border border-white/10 rounded-2xl p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="p-2.5 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
                   <Bell className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-white text-sm">Уведомления друзей в Discord Webhook</h3>
+                  <h3 className="font-bold text-[var(--text-primary)] text-sm">Уведомления друзей в Discord Webhook</h3>
                   <p className="text-xs text-slate-400">
-                    Бот автоматически отправляет сообщение в Discord при старте сервера
+                    Сохранение ссылки и отправка тестового уведомления со статусом сервера в Discord
                   </p>
                 </div>
               </div>
@@ -1367,8 +1374,8 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
             </div>
 
             {showWebhookHelp && (
-              <div className="p-4 rounded-xl bg-[#171a22] border border-indigo-500/30 space-y-2.5 text-xs text-slate-300">
-                <h4 className="font-bold text-white text-xs">Инструкция по созданию вебхука:</h4>
+              <div className="p-4 rounded-xl bg-[var(--bg-panel)] border border-indigo-500/30 space-y-2.5 text-xs text-slate-300">
+                <h4 className="font-bold text-[var(--text-primary)] text-xs">Инструкция по созданию вебхука:</h4>
                 <ol className="list-decimal list-inside space-y-1 text-slate-300 leading-relaxed">
                   <li>Откройте канал Discord → «Настроить канал».</li>
                   <li>«Интеграции» → «Вебхуки» → «Новый вебхук».</li>
@@ -1383,7 +1390,7 @@ export const FriendsTunnelPage: React.FC<FriendsTunnelPageProps> = ({
                 value={webhookUrl}
                 onChange={(e) => setWebhookUrl(e.target.value)}
                 placeholder="https://discord.com/api/webhooks/..."
-                className="flex-1 bg-[#090a0c] border border-white/10 focus:border-indigo-500 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none font-mono"
+                className="flex-1 bg-[var(--bg-input)] border border-white/10 focus:border-indigo-500 rounded-xl px-4 py-2.5 text-xs text-[var(--text-primary)] placeholder-slate-500 focus:outline-none font-mono"
               />
               <button
                 onClick={handleSendWebhook}

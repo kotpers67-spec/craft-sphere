@@ -302,6 +302,8 @@ export const ModsPluginsPage: React.FC<ModsPluginsPageProps> = ({
   const [hasMore, setHasMore] = useState(true);
   const [actionInProgress, setActionInProgress] = useState<string | null>(null);
   const [installPercent, setInstallPercent] = useState<number>(0);
+  const [installStatusText, setInstallStatusText] = useState<string>('');
+  const [catalogNotice, setCatalogNotice] = useState<string | null>(null);
   const [selectedMod, setSelectedMod] = useState<ModItem | null>(null);
   const [cfApiKey, setCfApiKey] = useState<string>(() => localStorage.getItem('craftsphere_cf_api_key') || '');
 
@@ -311,39 +313,83 @@ export const ModsPluginsPage: React.FC<ModsPluginsPageProps> = ({
   }, [searchQuery]);
 
   const searchSeqRef = React.useRef(0);
+  const resetTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const actionModIdRef = React.useRef<string | null>(null);
+  actionModIdRef.current = actionInProgress;
+
+  useEffect(() => {
+    const unsub = api.subscribeWsEvents((payload: any) => {
+      if (payload?.type !== 'mod_download_progress' || !payload?.progress) return;
+      const prog = payload.progress;
+      const activeId = actionModIdRef.current;
+      if (activeId && prog.id && prog.id !== activeId) return;
+      if (typeof prog.percent === 'number' && Number.isFinite(prog.percent)) {
+        setInstallPercent(Math.max(0, Math.min(100, Math.round(prog.percent))));
+      }
+      if (typeof prog.message === 'string' && prog.message) {
+        setInstallStatusText(prog.message);
+      } else if (prog.fileName) {
+        setInstallStatusText(prog.fileName);
+      }
+    });
+    return () => {
+      unsub();
+      if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+    };
+  }, []);
 
   const fetchMods = async (reset: boolean = true) => {
     const seq = ++searchSeqRef.current;
     if (reset) {
       setLoading(true);
       setOffset(0);
+      setCatalogNotice(null);
     } else {
       setLoadingMore(true);
     }
 
     try {
       const currentOffset = reset ? 0 : offset;
-      const data = await api.searchMods(
-        debouncedQuery,
-        undefined,
-        activeLoader === 'all' ? undefined : activeLoader,
-        sortBy,
-        activeSource === 'all' ? undefined : activeSource,
-        currentOffset
-      );
+      const inferredType: 'all' | 'mod' | 'plugin' =
+        activeLoader === 'paper'
+          ? 'plugin'
+          : activeLoader === 'fabric' || activeLoader === 'forge'
+          ? 'mod'
+          : 'all';
+      const result = await api.searchModsDetailed({
+        query: debouncedQuery,
+        loader: activeLoader === 'all' ? undefined : activeLoader,
+        sort: sortBy,
+        source: activeSource === 'all' ? undefined : activeSource,
+        offset: currentOffset,
+        gameVersion: serverVersion || undefined,
+        type: inferredType,
+      });
 
       if (seq !== searchSeqRef.current) return;
 
+      if (result.unavailable || result.requiresApiKey || result.error) {
+        setCatalogNotice(
+          result.error ||
+            (result.requiresApiKey
+              ? 'Для этого источника требуется API Key.'
+              : 'Источник временно недоступен.')
+        );
+      } else if (reset) {
+        setCatalogNotice(null);
+      }
+
+      const data = result.items;
       if (reset) {
         setMods(data);
-        setHasMore(data.length > 0);
+        setHasMore(result.hasMore);
         setOffset(data.length);
       } else {
         setMods((prev) => {
           const seen = new Set(prev.map((m) => m.id));
           return [...prev, ...data.filter((m) => !seen.has(m.id))];
         });
-        setHasMore(data.length > 0);
+        setHasMore(result.hasMore);
         setOffset((prev) => prev + data.length);
       }
     } finally {
@@ -365,21 +411,17 @@ export const ModsPluginsPage: React.FC<ModsPluginsPageProps> = ({
 
   useEffect(() => {
     fetchMods(true);
-  }, [debouncedQuery, activeLoader, sortBy, activeSource]);
+  }, [debouncedQuery, activeLoader, sortBy, activeSource, serverVersion]);
 
   const handleInstall = async (mod: ModItem, e?: React.MouseEvent) => {
     e?.stopPropagation();
     setActionInProgress(mod.id);
-    setInstallPercent(15);
-
-    const ticker = setInterval(() => {
-      setInstallPercent((prev) => (prev < 90 ? prev + 15 : prev));
-    }, 250);
+    setInstallPercent(0);
+    setInstallStatusText('Подключение к источнику...');
 
     const modType = mod.projectType === 'plugin' ? 'plugin' : 'mod';
     try {
       const res = await api.installMod(mod.id, modType, mod.source);
-      clearInterval(ticker);
       setInstallPercent(100);
       const isRunning = serverStatus === 'online' || serverStatus === 'starting';
       if (isRunning) {
@@ -391,17 +433,18 @@ export const ModsPluginsPage: React.FC<ModsPluginsPageProps> = ({
         toast.success('Установлено', res.message || `${mod.title} установлен`);
       }
       setMods((prev) => prev.map((m) => (m.id === mod.id ? { ...m, installed: true } : m)));
-      await Promise.all([refreshInstalledFiles(), fetchMods(true)]);
+      await refreshInstalledFiles();
       if (selectedMod?.id === mod.id) {
         setSelectedMod((prev) => (prev ? { ...prev, installed: true } : null));
       }
     } catch (err: any) {
-      clearInterval(ticker);
       toast.error('Ошибка установки', err?.message || 'Не удалось установить файл');
     } finally {
-      setTimeout(() => {
+      if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = setTimeout(() => {
         setActionInProgress(null);
         setInstallPercent(0);
+        setInstallStatusText('');
       }, 250);
     }
   };
@@ -411,7 +454,10 @@ export const ModsPluginsPage: React.FC<ModsPluginsPageProps> = ({
     setActionInProgress(mod.id);
     const modType = mod.projectType === 'plugin' ? 'plugin' : 'mod';
     try {
-      await api.uninstallMod(mod.id, modType);
+      const ok = await api.uninstallMod(mod.id, modType);
+      if (!ok) {
+        throw new Error('Сервер не смог удалить файл');
+      }
       const isRunning = serverStatus === 'online' || serverStatus === 'starting';
       toast.info(
         isRunning ? 'Требуется перезапуск сервера' : 'Удалено',
@@ -420,7 +466,7 @@ export const ModsPluginsPage: React.FC<ModsPluginsPageProps> = ({
           : `${mod.title} удалён с сервера`
       );
       setMods((prev) => prev.map((m) => (m.id === mod.id ? { ...m, installed: false } : m)));
-      await Promise.all([refreshInstalledFiles(), fetchMods(true)]);
+      await refreshInstalledFiles();
       if (selectedMod?.id === mod.id) {
         setSelectedMod((prev) => (prev ? { ...prev, installed: false } : null));
       }
@@ -434,7 +480,10 @@ export const ModsPluginsPage: React.FC<ModsPluginsPageProps> = ({
   const handleUninstallFile = async (file: InstalledAddonFile) => {
     setActionInProgress(file.fileName);
     try {
-      await api.uninstallMod(file.fileName, file.type);
+      const ok = await api.uninstallMod(file.fileName, file.type);
+      if (!ok) {
+        throw new Error('Сервер не смог удалить файл');
+      }
       const isRunning = serverStatus === 'online' || serverStatus === 'starting';
       toast.info(
         isRunning ? 'Требуется перезапуск сервера' : 'Удалено',
@@ -442,7 +491,7 @@ export const ModsPluginsPage: React.FC<ModsPluginsPageProps> = ({
           ? `${file.fileName} удалён. Для применения изменений перезапустите сервер.`
           : `${file.fileName} удалён из ${file.type === 'plugin' ? 'plugins' : 'mods'}`
       );
-      await Promise.all([refreshInstalledFiles(), fetchMods(true)]);
+      await refreshInstalledFiles();
     } catch (err: any) {
       toast.error('Ошибка удаления', err?.message || 'Не удалось удалить файл');
     } finally {
@@ -706,9 +755,9 @@ export const ModsPluginsPage: React.FC<ModsPluginsPageProps> = ({
       {tab === 'catalog' && !loading && mods.length === 0 && (
         <div
           style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
-          className="py-12 rounded-lg border text-center text-xs text-[var(--text-muted)]"
+          className="py-12 rounded-lg border text-center text-xs text-[var(--text-muted)] px-4"
         >
-          Ничего не найдено. Попробуйте изменить запрос или источник.
+          {catalogNotice || 'Ничего не найдено. Попробуйте изменить запрос или источник.'}
         </div>
       )}
 
@@ -783,16 +832,19 @@ export const ModsPluginsPage: React.FC<ModsPluginsPageProps> = ({
                 <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
                   {isBusy && (
                     <div className="space-y-1">
-                      <div className="flex items-center justify-between text-[10px] font-mono">
-                        <span className="text-[var(--text-muted)]">Загрузка...</span>
-                        <span style={{ color: 'var(--accent)' }} className="font-bold tabular-nums">
-                          {installPercent}%
+                      <div className="flex items-center justify-between text-[10px] font-mono gap-2">
+                        <span className="text-[var(--text-muted)] truncate">{installStatusText || 'Загрузка...'}</span>
+                        <span style={{ color: 'var(--accent)' }} className="font-bold tabular-nums shrink-0">
+                          {installPercent > 0 ? `${installPercent}%` : '…'}
                         </span>
                       </div>
                       <div className="w-full h-1.5 rounded-full bg-black/20 overflow-hidden">
                         <div
-                          style={{ backgroundColor: 'var(--accent)', width: `${installPercent}%` }}
-                          className="h-full transition-all duration-150"
+                          style={{
+                            backgroundColor: 'var(--accent)',
+                            width: installPercent > 0 ? `${installPercent}%` : '18%',
+                          }}
+                          className={`h-full transition-all duration-150 ${installPercent === 0 ? 'animate-pulse' : ''}`}
                         />
                       </div>
                     </div>
@@ -823,7 +875,7 @@ export const ModsPluginsPage: React.FC<ModsPluginsPageProps> = ({
                         className="px-3 py-1.5 rounded-md text-white text-xs font-semibold flex items-center gap-1.5 hover:opacity-90 transition-opacity disabled:opacity-50"
                       >
                         {isBusy ? (
-                          <span className="font-mono tabular-nums">{installPercent}%</span>
+                          <span className="font-mono tabular-nums">{installPercent > 0 ? `${installPercent}%` : '…'}</span>
                         ) : (
                           <>
                             <ArrowDownCircle className="w-3.5 h-3.5" />

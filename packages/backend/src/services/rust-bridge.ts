@@ -2,11 +2,12 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
 import net from 'node:net';
-import { spawnSync, execFile } from 'node:child_process';
+import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { deflateRawSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import type { ScannedServerInfo, ServerSoftwareType, ServerProperties } from '@craft-sphere/shared';
+import type { ScannedServerInfo, ServerSoftwareType, ServerProperties, BackupType } from '@craft-sphere/shared';
 
 const execFileAsync = promisify(execFile);
 
@@ -75,21 +76,55 @@ function shouldExcludeBackupPath(relPosix: string): boolean {
 const require = createRequire(import.meta.url);
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 
+export interface RustBotStatus {
+  id: string;
+  username: string;
+  host: string;
+  port: number;
+  protocolVersion: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  onGround: boolean;
+  health: number;
+  food: number;
+  loadedChunks: number;
+  connected: boolean;
+  state: string;
+  uptimeSecs: number;
+  pingMs: number | null;
+  lastKeepAlive: number | null;
+  reconnectAttempts: number;
+  lastError: string | null;
+  recentChat: string[];
+}
+
+export interface RustBotSpawnConfig {
+  host: string;
+  port: number;
+  username: string;
+  spawnX?: number;
+  spawnY?: number;
+  spawnZ?: number;
+  stayOnline?: boolean;
+  protocolVersion?: number;
+  accessToken?: string | null;
+  selectedProfile?: string | null;
+  autoRespawn?: boolean;
+}
+
 export interface NativeRustCore {
   rconExecute?(host: string, port: number, pass: string, command: string): Promise<string>;
-  executeRcon?(host: string, port: number, pass: string, command: string): Promise<string>;
-  scanServerDir?(dir: string): string;
-  scanServerDirectory?(dir: string): Promise<ScannedServerInfo>;
+  scanServerDir?(targetDir: string): string;
   validateImportPath?(targetPath: string): string;
-  validatePath?(targetPath: string): string;
   sanitizeJarName?(name: string): string;
-  sanitizeJar?(name: string): string;
   generateRoomCodeNapi?(): string;
-  generateRoomCode?(): string;
+  generateRoomCode6Napi?(): string;
   validateRoomCodeNapi?(code: string): boolean;
-  validateRoomCode?(code: string): boolean;
+  validateRoomCode6Napi?(code: string): boolean;
   validateZerotierIdNapi?(networkId: string): boolean;
-  validateZeroTierNetworkId?(networkId: string): boolean;
   probeSocks5?(ip: string, port: number, timeoutMs?: number): Promise<boolean>;
   getAikarFlags?(memoryMb: number, isModern?: boolean): string[];
   checkEulaNapi?(serverDir: string): string;
@@ -97,6 +132,32 @@ export interface NativeRustCore {
   getProcessMetricsNapi?(pid: number): string;
   calculateTpsFromMsptNapi?(mspt: number): number;
   inspectModJarNapi?(jarPath: string): string;
+  detectJavaInstallationsNapi?(): string;
+  parsePropertiesNapi?(content: string): string;
+  updatePropertiesNapi?(content: string, updatesJson: string): string;
+  loadProfileNapi?(targetPath: string): string;
+  saveProfileNapi?(targetPath: string, profileJson: string): boolean;
+  parseLogLineNapi?(line: string): string;
+  parseTpsFromLogLineNapi?(line: string): string | null;
+  parseMsptFromLogLineNapi?(line: string): string | null;
+  parseOverloadFromLogLineNapi?(line: string): string | null;
+  createBackupNapi?(sourceDir: string, destinationDir: string, optionsJson?: string): string;
+  botSpawnNapi?(configJson: string): Promise<string> | string;
+  botListNapi?(): Promise<string> | string;
+  botGetStateNapi?(botId: string): Promise<string> | string;
+  botTeleportNapi?(botId: string, x: number, y: number, z: number): Promise<void | string | boolean> | void | string | boolean;
+  botMoveNapi?(botId: string, dx: number, dy: number, dz: number, yaw?: number, pitch?: number): Promise<void | string | boolean> | void | string | boolean;
+  botSendChatNapi?(botId: string, message: string): Promise<void | string | boolean> | void | string | boolean;
+  botStopNapi?(botId: string): Promise<boolean | void> | boolean | void;
+  TickWindowTracker?: new (capacity?: number) => {
+    recordTick(mspt: number): void;
+    count(): number;
+    averageMspt(): number;
+    minMspt(): number;
+    maxMspt(): number;
+    currentTps(): number;
+    tickHealthPercent(): number;
+  };
 }
 
 export class RustBridge {
@@ -125,20 +186,15 @@ export class RustBridge {
       path.resolve(process.cwd(), 'packages/rust-core/craft-sphere-rust.node'),
       path.resolve(process.cwd(), 'packages/backend/craft-sphere-rust.node'),
       path.resolve(process.cwd(), 'craft-sphere-rust.node'),
-      'F:/Projects/craft-sphere-rust/packages/rust-core/craft-sphere-rust.node',
-      'F:/Projects/craft-sphere-rust/packages/backend/craft-sphere-rust.node',
     ];
 
     const candidateCliPaths = [
-      path.resolve(currentDir, '../bin/craft-sphere-cli.exe'),
-      path.resolve(currentDir, '../../bin/craft-sphere-cli.exe'),
       path.resolve(currentDir, '../../../assets/bin/craft-sphere-cli.exe'),
+      path.resolve(currentDir, '../../assets/bin/craft-sphere-cli.exe'),
+      path.resolve(currentDir, '../../../../assets/bin/craft-sphere-cli.exe'),
       path.resolve(currentDir, '../../../packages/rust-core/target/release/craft-sphere-cli.exe'),
-      path.resolve(process.cwd(), 'bin/craft-sphere-cli.exe'),
-      path.resolve(process.cwd(), 'packages/backend/bin/craft-sphere-cli.exe'),
+      path.resolve(process.cwd(), 'assets/bin/craft-sphere-cli.exe'),
       path.resolve(process.cwd(), 'packages/rust-core/target/release/craft-sphere-cli.exe'),
-      'F:/Projects/craft-sphere-rust/packages/backend/bin/craft-sphere-cli.exe',
-      'F:/Projects/craft-sphere-rust/packages/rust-core/target/release/craft-sphere-cli.exe',
     ];
 
     for (const p of candidateNodePaths) {
@@ -187,11 +243,6 @@ export class RustBridge {
         return this.nativeCore.validateRoomCodeNapi(code);
       } catch {}
     }
-    if (this.nativeCore?.validateRoomCode) {
-      try {
-        return this.nativeCore.validateRoomCode(code);
-      } catch {}
-    }
 
     if (!code || typeof code !== 'string') return false;
     const trimmed = code.trim().toUpperCase();
@@ -207,24 +258,11 @@ export class RustBridge {
         return this.nativeCore.generateRoomCodeNapi();
       } catch {}
     }
-    if (this.nativeCore?.generateRoomCode) {
-      try {
-        return this.nativeCore.generateRoomCode();
-      } catch {}
-    }
-    if (this.resolvedCliPath) {
-      try {
-        const res = spawnSync(this.resolvedCliPath, ['room-code'], { encoding: 'utf8' });
-        if (res.status === 0 && res.stdout.trim()) {
-          return res.stdout.trim();
-        }
-      } catch {}
-    }
 
     const charset = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
     let suffix = '';
     for (let i = 0; i < 4; i++) {
-      suffix += charset.charAt(Math.floor(Math.random() * charset.length));
+      suffix += charset.charAt(crypto.randomInt(charset.length));
     }
     return `MINE-${suffix}`;
   }
@@ -235,22 +273,6 @@ export class RustBridge {
         return this.nativeCore.validateImportPath(targetPath);
       } catch (err: any) {
         throw new Error(err.message || String(err));
-      }
-    }
-    if (this.nativeCore?.validatePath) {
-      try {
-        return this.nativeCore.validatePath(targetPath);
-      } catch (err: any) {
-        throw new Error(err.message || String(err));
-      }
-    }
-    if (this.resolvedCliPath) {
-      const res = spawnSync(this.resolvedCliPath, ['validate-path', targetPath], { encoding: 'utf8' });
-      if (res.status === 0 && res.stdout.trim()) {
-        return res.stdout.trim();
-      }
-      if (res.stderr.trim()) {
-        throw new Error(res.stderr.trim());
       }
     }
 
@@ -290,22 +312,6 @@ export class RustBridge {
         throw new Error(err.message || String(err));
       }
     }
-    if (this.nativeCore?.sanitizeJar) {
-      try {
-        return this.nativeCore.sanitizeJar(name);
-      } catch (err: any) {
-        throw new Error(err.message || String(err));
-      }
-    }
-    if (this.resolvedCliPath) {
-      const res = spawnSync(this.resolvedCliPath, ['sanitize-jar', name], { encoding: 'utf8' });
-      if (res.status === 0 && res.stdout.trim()) {
-        return res.stdout.trim();
-      }
-      if (res.stderr.trim()) {
-        throw new Error(res.stderr.trim());
-      }
-    }
 
     if (!name || typeof name !== 'string') {
       return `server_${Date.now()}.jar`;
@@ -333,14 +339,6 @@ export class RustBridge {
           return flags.join(' ');
         }
       } catch {}
-    }
-    if (this.resolvedCliPath) {
-      const args = ['aikar-flags', String(memoryMb)];
-      if (isModern) args.push('--modern');
-      const res = spawnSync(this.resolvedCliPath, args, { encoding: 'utf8' });
-      if (res.status === 0 && res.stdout.trim()) {
-        return res.stdout.trim();
-      }
     }
 
     const memoryGb = Math.max(1, Math.round(memoryMb / 1024));
@@ -379,15 +377,6 @@ export class RustBridge {
   }
 
   public byedpiArgs(port: number = 10808): string {
-    if (this.resolvedCliPath) {
-      try {
-        const res = spawnSync(this.resolvedCliPath, ['byedpi-args', String(port)], { encoding: 'utf8' });
-        if (res.status === 0 && res.stdout.trim()) {
-          return res.stdout.trim();
-        }
-      } catch {}
-    }
-
     return `-i 127.0.0.1 -p ${port} --split 1 --disorder 3+s --mod-http=h,d --auto=torst --tlsrec 1+s`;
   }
 
@@ -395,11 +384,6 @@ export class RustBridge {
     if (this.nativeCore?.validateZerotierIdNapi) {
       try {
         return this.nativeCore.validateZerotierIdNapi(networkId);
-      } catch {}
-    }
-    if (this.nativeCore?.validateZeroTierNetworkId) {
-      try {
-        return this.nativeCore.validateZeroTierNetworkId(networkId);
       } catch {}
     }
     if (!networkId || typeof networkId !== 'string') return false;
@@ -444,24 +428,103 @@ export class RustBridge {
     if (this.nativeCore?.scanServerDir) {
       try {
         const jsonStr = this.nativeCore.scanServerDir(dir);
-        return JSON.parse(jsonStr) as ScannedServerInfo;
-      } catch {}
-    }
-    if (this.nativeCore?.scanServerDirectory) {
-      try {
-        return await this.nativeCore.scanServerDirectory(dir);
+        const parsed = JSON.parse(jsonStr);
+        return this.adaptNativeScannedServerInfo(parsed, dir);
       } catch {}
     }
     if (this.resolvedCliPath) {
       try {
-        const res = spawnSync(this.resolvedCliPath, ['scan', dir], { encoding: 'utf8' });
-        if (res.status === 0 && res.stdout.trim()) {
-          return JSON.parse(res.stdout.trim()) as ScannedServerInfo;
+        const { stdout } = await execFileAsync(this.resolvedCliPath, ['scan', dir], {
+          encoding: 'utf8',
+          timeout: 15000,
+          windowsHide: true,
+        });
+        if (stdout.trim()) {
+          const parsed = JSON.parse(stdout.trim());
+          return this.adaptNativeScannedServerInfo(parsed, dir);
         }
       } catch {}
     }
 
     return this.scanServerDirectoryFallback(dir);
+  }
+
+  private adaptNativeScannedServerInfo(raw: any, requestedDir: string): ScannedServerInfo {
+    if (raw && typeof raw.serverDir === 'string' && typeof raw.software === 'string') {
+      return raw as ScannedServerInfo;
+    }
+    const serverDir = String(raw?.rootPath || raw?.root_path || requestedDir);
+    const propsObj = raw?.properties && typeof raw.properties === 'object' ? raw.properties : null;
+    const rawPropsMap: ServerProperties = propsObj?.raw && typeof propsObj.raw === 'object'
+      ? { ...propsObj.raw }
+      : (propsObj ? { ...propsObj } : {});
+    if (propsObj?.serverPort !== undefined) rawPropsMap['server-port'] = Number(propsObj.serverPort);
+    if (propsObj?.maxPlayers !== undefined) rawPropsMap['max-players'] = Number(propsObj.maxPlayers);
+    if (propsObj?.onlineMode !== undefined) rawPropsMap['online-mode'] = Boolean(propsObj.onlineMode);
+    if (propsObj?.motd !== undefined && propsObj.motd !== null) rawPropsMap['motd'] = String(propsObj.motd);
+    if (propsObj?.levelName !== undefined && propsObj.levelName !== null) rawPropsMap['level-name'] = String(propsObj.levelName);
+
+    const coreRaw = typeof raw?.core === 'object' && raw?.core !== null
+      ? String(raw.core.unknown || 'vanilla')
+      : String(raw?.core || raw?.software || 'vanilla');
+    const coreLower = coreRaw.toLowerCase();
+    const software: ServerSoftwareType = (['paper', 'purpur', 'folia', 'fabric', 'forge', 'neoforge', 'spigot', 'vanilla'].includes(coreLower)
+      ? coreLower
+      : 'vanilla') as ServerSoftwareType;
+    const version = String(raw?.coreVersion || raw?.core_version || raw?.version || '1.20.4');
+    const rawWorlds = Array.isArray(raw?.worlds) ? raw.worlds : [];
+    const worlds: string[] = rawWorlds.map((w: any) => (typeof w === 'string' ? w : String(w?.name || 'world')));
+    const rawMods = Array.isArray(raw?.mods) ? raw.mods : [];
+    const mods: string[] = rawMods.map((m: any) => (typeof m === 'string' ? m : String(m?.fileName || m?.file_name || m?.name || '')));
+    const rawPlugins = Array.isArray(raw?.plugins) ? raw.plugins : [];
+    const plugins: string[] = rawPlugins.map((p: any) => (typeof p === 'string' ? p : String(p?.fileName || p?.file_name || p?.name || '')));
+    const parsedPort = Number(propsObj?.serverPort ?? rawPropsMap['server-port'] ?? raw?.port ?? 25565);
+    const port = Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535 ? parsedPort : 25565;
+    const motd = String(propsObj?.motd ?? rawPropsMap['motd'] ?? raw?.motd ?? 'A Minecraft Server');
+    const jarName = String(raw?.craftsphereConfig?.jarName || raw?.jarName || raw?.jar_name || 'server.jar');
+    const eulaAccepted = Boolean(raw?.eulaAccepted ?? raw?.eula_accepted ?? false);
+    const hasEula = raw?.eulaAccepted !== null && raw?.eulaAccepted !== undefined
+      ? true
+      : fs.existsSync(path.join(serverDir, 'eula.txt'));
+
+    let opsCount = 0;
+    let whitelistCount = 0;
+    try {
+      const opsPath = path.join(serverDir, 'ops.json');
+      if (fs.existsSync(opsPath)) {
+        const ops = JSON.parse(fs.readFileSync(opsPath, 'utf8'));
+        if (Array.isArray(ops)) opsCount = ops.length;
+      }
+      const wlPath = path.join(serverDir, 'whitelist.json');
+      if (fs.existsSync(wlPath)) {
+        const wl = JSON.parse(fs.readFileSync(wlPath, 'utf8'));
+        if (Array.isArray(wl)) whitelistCount = wl.length;
+      }
+    } catch {}
+
+    return {
+      name: String(raw?.name || path.basename(serverDir) || 'Импортированный сервер'),
+      serverDir,
+      software,
+      version,
+      jarName,
+      port,
+      motd,
+      worldsCount: worlds.length,
+      worlds,
+      modsCount: mods.length,
+      mods: mods.filter(Boolean),
+      pluginsCount: plugins.length,
+      plugins: plugins.filter(Boolean),
+      opsCount,
+      whitelistCount,
+      hasEula,
+      eulaAccepted,
+      properties: rawPropsMap,
+      isValidServer: raw?.isValidServer ?? true,
+      errors: Array.isArray(raw?.errors) ? raw.errors : undefined,
+      warnings: Array.isArray(raw?.warnings) ? raw.warnings : undefined,
+    };
   }
 
   private async scanServerDirectoryFallback(targetDir: string): Promise<ScannedServerInfo> {
@@ -662,28 +725,29 @@ export class RustBridge {
     command: string,
     timeoutMs: number = 5000
   ): Promise<string> {
+    const isAuthError = (err: unknown): boolean => {
+      const msg = String((err as any)?.message || err || '').toLowerCase();
+      return msg.includes('auth') || msg.includes('парол') || msg.includes('password');
+    };
+
     if (this.nativeCore?.rconExecute) {
       try {
         return await this.nativeCore.rconExecute(host, port, pass, command);
-      } catch {}
-    }
-    if (this.nativeCore?.executeRcon) {
-      try {
-        return await this.nativeCore.executeRcon(host, port, pass, command);
-      } catch {}
-    }
-    if (this.resolvedCliPath) {
-      try {
-        const res = spawnSync(this.resolvedCliPath, ['rcon', host, String(port), pass, command], {
-          encoding: 'utf8',
-          timeout: timeoutMs,
-        });
-        if (res.status === 0) {
-          return res.stdout;
-        }
-      } catch {}
+      } catch (err) {
+        if (isAuthError(err)) throw err;
+      }
     }
 
+    return this.executeRconJsFallback(host, port, pass, command, timeoutMs);
+  }
+
+  public executeRconJsFallback(
+    host: string,
+    port: number,
+    pass: string,
+    command: string,
+    timeoutMs: number = 5000
+  ): Promise<string> {
     return new Promise((resolve, reject) => {
       const socket = new net.Socket();
       let isAuthed = false;
@@ -745,17 +809,19 @@ export class RustBridge {
           buffer = buffer.subarray(4 + length);
 
           if (!isAuthed) {
-            if (id === authReqId || type === 2) {
-              isAuthed = true;
-              sendPacket(cmdReqId, 2, command);
-            } else if (id === -1) {
+            // ВАЖНО: проверка id === -1 обязана выполняться ДО проверки authReqId / type === 2
+            if (id === -1) {
               if (!isSettled) {
                 isSettled = true;
                 clearTimeout(timer);
                 cleanup();
-                reject(new Error('RCON: неверный пароль'));
+                reject(new Error('RCON: AuthFailed — неверный пароль'));
               }
               return;
+            }
+            if (id === authReqId && type === 2) {
+              isAuthed = true;
+              sendPacket(cmdReqId, 2, command);
             }
           } else {
             if (id === cmdReqId) {
@@ -777,21 +843,207 @@ export class RustBridge {
     });
   }
 
+  public getProcessMetrics(pid: number): { cpuPercent: number; memoryMb: number; uptimeSecs: number } | null {
+    if (!pid || !this.nativeCore?.getProcessMetricsNapi) return null;
+    try {
+      const jsonStr = this.nativeCore.getProcessMetricsNapi(pid);
+      const parsed = JSON.parse(jsonStr);
+      if (parsed && typeof parsed === 'object') {
+        const memoryMb = Number(parsed.memoryMb ?? (parsed.memoryBytes ? parsed.memoryBytes / (1024 * 1024) : 0));
+        const cpuPercent = Number(parsed.cpuPercent ?? 0);
+        const uptimeSecs = Number(parsed.uptimeSeconds ?? parsed.uptimeSecs ?? 0);
+        if (Number.isFinite(memoryMb) && memoryMb >= 0) {
+          return {
+            cpuPercent: Number.isFinite(cpuPercent) ? Math.min(100, Math.max(0, Math.round(cpuPercent))) : 0,
+            memoryMb: Math.round(memoryMb),
+            uptimeSecs: Number.isFinite(uptimeSecs) ? Math.max(0, Math.round(uptimeSecs)) : 0,
+          };
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  public parseTpsFromLogLine(line: string): number | null {
+    if (this.nativeCore?.parseTpsFromLogLineNapi) {
+      try {
+        const raw = this.nativeCore.parseTpsFromLogLineNapi(line);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as { tps1m?: number };
+        if (typeof parsed?.tps1m === 'number' && Number.isFinite(parsed.tps1m) && parsed.tps1m > 0) {
+          return Math.min(20, Math.round(parsed.tps1m * 100) / 100);
+        }
+      } catch {}
+    }
+    const m = line.match(/TPS from last 1m, 5m, 15m:\s*\*?(\d+(?:\.\d+)?)/i);
+    if (m) {
+      const val = parseFloat(m[1]);
+      if (Number.isFinite(val) && val > 0) return Math.min(20, Math.round(val * 100) / 100);
+    }
+    return null;
+  }
+
+  public parseMsptFromLogLine(line: string): { avgMspt: number; effectiveTps: number } | null {
+    if (this.nativeCore?.parseMsptFromLogLineNapi) {
+      try {
+        const raw = this.nativeCore.parseMsptFromLogLineNapi(line);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as { avgMspt?: number; effectiveTps?: number };
+        if (typeof parsed?.avgMspt === 'number' && Number.isFinite(parsed.avgMspt)) {
+          return {
+            avgMspt: Math.round(parsed.avgMspt * 100) / 100,
+            effectiveTps: typeof parsed.effectiveTps === 'number' ? Math.min(20, Math.round(parsed.effectiveTps * 100) / 100) : Math.min(20, 1000 / Math.max(50, parsed.avgMspt)),
+          };
+        }
+      } catch {}
+    }
+    return null;
+  }
+
+  public parseOverloadFromLogLine(line: string): { estimatedMspt: number; estimatedTps: number } | null {
+    if (this.nativeCore?.parseOverloadFromLogLineNapi) {
+      try {
+        const raw = this.nativeCore.parseOverloadFromLogLineNapi(line);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as { estimatedMspt?: number; estimatedTps?: number };
+        if (typeof parsed?.estimatedTps === 'number' && Number.isFinite(parsed.estimatedTps)) {
+          return {
+            estimatedMspt: Math.round((parsed.estimatedMspt ?? 50) * 100) / 100,
+            estimatedTps: Math.max(0.1, Math.min(20, Math.round(parsed.estimatedTps * 100) / 100)),
+          };
+        }
+      } catch {}
+    }
+    const m = line.match(/Running\s+(\d+)ms\s+or\s+(\d+)\s+ticks\s+behind/i);
+    if (m) {
+      const msBehind = parseInt(m[1], 10);
+      const ticksBehind = parseInt(m[2], 10);
+      if (ticksBehind > 0 && msBehind > 0) {
+        const estimatedMspt = 50 + msBehind / ticksBehind;
+        return {
+          estimatedMspt: Math.round(estimatedMspt * 100) / 100,
+          estimatedTps: Math.max(0.1, Math.min(20, Math.round((1000 / estimatedMspt) * 100) / 100)),
+        };
+      }
+    }
+    return null;
+  }
+
+  public isBotEngineAvailable(): boolean {
+    return Boolean(this.nativeCore?.botSpawnNapi);
+  }
+
+  public async botSpawn(config: RustBotSpawnConfig): Promise<string> {
+    if (!this.nativeCore?.botSpawnNapi) {
+      throw new Error('Нативный модуль Rust (craft-sphere-rust.node) не загружен — запуск реальных ботов недоступен.');
+    }
+    const id = await this.nativeCore.botSpawnNapi(JSON.stringify(config));
+    return String(id);
+  }
+
+  public async botList(): Promise<RustBotStatus[]> {
+    if (!this.nativeCore?.botListNapi) return [];
+    const raw = await this.nativeCore.botListNapi();
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return Array.isArray(parsed) ? (parsed as RustBotStatus[]) : [];
+  }
+
+  public async botGetState(botId: string): Promise<RustBotStatus> {
+    if (!this.nativeCore?.botGetStateNapi) {
+      throw new Error('Нативный модуль Rust не загружен.');
+    }
+    const raw = await this.nativeCore.botGetStateNapi(botId);
+    return (typeof raw === 'string' ? JSON.parse(raw) : raw) as RustBotStatus;
+  }
+
+  public async botTeleport(botId: string, x: number, y: number, z: number): Promise<void> {
+    if (!this.nativeCore?.botTeleportNapi) {
+      throw new Error('Нативный модуль Rust не загружен.');
+    }
+    await this.nativeCore.botTeleportNapi(botId, x, y, z);
+  }
+
+  public async botMove(botId: string, dx: number, dy: number, dz: number, yaw?: number, pitch?: number): Promise<void> {
+    if (!this.nativeCore?.botMoveNapi) {
+      throw new Error('Нативный модуль Rust не загружен.');
+    }
+    await this.nativeCore.botMoveNapi(botId, dx, dy, dz, yaw, pitch);
+  }
+
+  public async botSendChat(botId: string, message: string): Promise<void> {
+    if (!this.nativeCore?.botSendChatNapi) {
+      throw new Error('Нативный модуль Rust не загружен.');
+    }
+    await this.nativeCore.botSendChatNapi(botId, message);
+  }
+
+  public async botStop(botId: string): Promise<boolean> {
+    if (!this.nativeCore?.botStopNapi) {
+      return false;
+    }
+    const res = await this.nativeCore.botStopNapi(botId);
+    return res === undefined ? true : Boolean(res);
+  }
+
+  public getNativeCore(): NativeRustCore | null {
+    return this.nativeCore;
+  }
+
   public async createBackup(
     sourceDir: string,
     destinationDir: string,
-    options?: { customName?: string; excludeBackupsDir?: boolean }
+    options?: { customName?: string; excludeBackupsDir?: boolean; backupType?: BackupType }
   ): Promise<{ name: string; fileName: string; filePath: string; sizeBytes: number; timestamp: number }> {
     const resolvedSrc = path.resolve(sourceDir);
     const resolvedDst = path.resolve(destinationDir);
     await fs.promises.mkdir(resolvedDst, { recursive: true });
 
-    // 1. Попытка создать архив через нативный Rust CLI (если не нужно обходить баг старого бинарника с backups/)
-    if (this.resolvedCliPath && !options?.customName && !options?.excludeBackupsDir) {
+    const excludeBackups = options?.excludeBackupsDir ?? true;
+
+    // 1. Приоритет: нативный Rust N-API createBackupNapi (без спавна CLI)
+    if (this.nativeCore?.createBackupNapi) {
       try {
-        const { stdout } = await execFileAsync(this.resolvedCliPath, ['backup-create', resolvedSrc, resolvedDst], {
+        const optionsJson = JSON.stringify({
+          backupType: options?.backupType || 'world_only',
+          excludeBackupsDir: excludeBackups,
+          ...(options?.customName ? { customName: options.customName } : {}),
+        });
+        const stdout = this.nativeCore.createBackupNapi(resolvedSrc, resolvedDst, optionsJson);
+        const meta = JSON.parse(stdout) as {
+          name: string;
+          file_name: string;
+          file_path: string;
+          size_bytes: number;
+          timestamp: number;
+        };
+        if (meta?.file_path && fs.existsSync(meta.file_path)) {
+          const stats = await fs.promises.stat(meta.file_path);
+          return {
+            name: meta.name,
+            fileName: meta.file_name,
+            filePath: meta.file_path,
+            sizeBytes: stats.size,
+            timestamp: meta.timestamp,
+          };
+        }
+      } catch {}
+    }
+
+    // 2. Резерв: нативный Rust CLI (assets/bin/craft-sphere-cli.exe)
+    if (this.resolvedCliPath) {
+      try {
+        const cliArgs = ['backup-create', resolvedSrc, resolvedDst];
+        if (options?.backupType) {
+          cliArgs.push('--type', options.backupType);
+        }
+        cliArgs.push(excludeBackups ? '--exclude-backups' : '--include-backups');
+        if (options?.customName) {
+          cliArgs.push('--name', options.customName);
+        }
+        const { stdout } = await execFileAsync(this.resolvedCliPath, cliArgs, {
           encoding: 'utf8',
           timeout: 120000,
+          windowsHide: true,
         });
         const meta = JSON.parse(stdout.trim()) as {
           name: string;

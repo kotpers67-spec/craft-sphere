@@ -1,6 +1,6 @@
 {
   "name": "@craft-sphere/backend",
-  "version": "1.0.0",
+  "version": "1.5.0",
   "private": true,
   "main": "dist/index.js",
   "type": "module",
@@ -8,7 +8,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "tsx tests/rust-bridge.test.ts"
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@craft-sphere/shared": "*",

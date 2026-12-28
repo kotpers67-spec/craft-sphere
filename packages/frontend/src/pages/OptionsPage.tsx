@@ -83,6 +83,7 @@ const SwitchToggle: React.FC<SwitchToggleProps> = ({
 };
 
 export const OptionsPage: React.FC = () => {
+  const toast = useToast();
   const { theme, setTheme, themes, layout, setLayout, layouts } = useTheme();
   const [props, setProps] = useState<ServerProperties>({});
   const [autoStart, setAutoStart] = useState<boolean>(() => {
@@ -99,9 +100,14 @@ export const OptionsPage: React.FC = () => {
     setProps((prev) => ({ ...prev, [key]: value }));
   };
 
-  const toggleAutoStart = (enabled: boolean) => {
+  const toggleAutoStart = async (enabled: boolean) => {
     setAutoStart(enabled);
     localStorage.setItem('craftsphere_autostart', enabled ? 'true' : 'false');
+    const currentId = localStorage.getItem('craftsphere_current_server_id') || '';
+    const res = await api.saveAutostartConfig(enabled, currentId ? [currentId] : []);
+    if (!res.success) {
+      toast.warning('Автозапуск', res.message || 'Не удалось обновить задачу автозапуска');
+    }
   };
 
   const handleSave = async () => {
@@ -109,10 +115,13 @@ export const OptionsPage: React.FC = () => {
     try {
       await api.saveProperties(props);
       localStorage.setItem('craftsphere_autostart', autoStart ? 'true' : 'false');
+      const currentId = localStorage.getItem('craftsphere_current_server_id') || '';
+      await api.saveAutostartConfig(autoStart, currentId ? [currentId] : []);
       setSavedSuccess(true);
+      toast.success('Настройки сохранены', 'Параметры server.properties и автозапуска обновлены');
       setTimeout(() => setSavedSuccess(false), 2500);
-    } catch (err) {
-      console.error('Ошибка сохранения настроек:', err);
+    } catch (err: any) {
+      toast.error('Ошибка сохранения', err?.message || 'Не удалось сохранить server.properties');
     } finally {
       setSaving(false);
     }
@@ -154,7 +163,7 @@ export const OptionsPage: React.FC = () => {
             <span>Архитектура макета (Layout Switcher)</span>
           </h3>
           <p className="text-xs text-[var(--text-muted)] mt-1">
-            По умолчанию используется Swiss Modular Bento (компактный rail 56px + Ctrl+K бар)
+            По умолчанию используется Swiss Modular Bento (панель 205px + Ctrl+K бар)
           </p>
         </div>
 
@@ -570,19 +579,37 @@ export const OptionsPage: React.FC = () => {
 const IntegrationsSettingsCard: React.FC = () => {
   const toast = useToast();
   const [cfKey, setCfKey] = useState<string>(() => localStorage.getItem('craftsphere_cf_api_key') || '');
+  const [hasSavedCfKey, setHasSavedCfKey] = useState<boolean>(false);
   const [tlPath, setTlPath] = useState<string>(() => localStorage.getItem('craftsphere_tlauncher_path') || '');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.getAppSettings().then((s) => {
+      if (s?.hasCurseforgeApiKey) setHasSavedCfKey(true);
+      if (typeof s?.tlauncherPath === 'string' && s.tlauncherPath && !tlPath) {
+        setTlPath(s.tlauncherPath);
+      }
+    }).catch(() => {});
+  }, []);
 
   const handleSaveIntegrations = async () => {
     setSaving(true);
     try {
-      localStorage.setItem('craftsphere_cf_api_key', cfKey.trim());
+      const payload: Record<string, any> = { tlauncherPath: tlPath.trim() };
+      const trimmedCf = cfKey.trim();
+      // Do not overwrite an existing backend key with a blank or masked string
+      if (trimmedCf && !/^\*+$/.test(trimmedCf) && !trimmedCf.includes('***')) {
+        localStorage.setItem('craftsphere_cf_api_key', trimmedCf);
+        payload.curseforgeApiKey = trimmedCf;
+        setHasSavedCfKey(true);
+      }
       localStorage.setItem('craftsphere_tlauncher_path', tlPath.trim());
-      await api.saveAppSettings({
-        curseforgeApiKey: cfKey.trim(),
-        tlauncherPath: tlPath.trim(),
-      });
-      toast.success('Интеграции сохранены', 'Настройки CurseForge и TLauncher обновлены');
+      const ok = await api.saveAppSettings(payload);
+      if (ok) {
+        toast.success('Интеграции сохранены', 'Настройки CurseForge и TLauncher обновлены');
+      } else {
+        toast.error('Ошибка сохранения', 'Не удалось сохранить настройки на бэкенде');
+      }
     } finally {
       setSaving(false);
     }
@@ -593,6 +620,8 @@ const IntegrationsSettingsCard: React.FC = () => {
     if (electronApi?.selectTLauncherExecutable) {
       const picked = await electronApi.selectTLauncherExecutable('Выберите TLauncher.exe');
       if (picked) setTlPath(picked);
+    } else {
+      toast.info('Выбор файла', 'Нативный диалог выбора exe доступен только в десктопном приложении.');
     }
   };
 
@@ -622,7 +651,7 @@ const IntegrationsSettingsCard: React.FC = () => {
             type="password"
             value={cfKey}
             onChange={(e) => setCfKey(e.target.value)}
-            placeholder="$2a$10$..."
+            placeholder={hasSavedCfKey ? 'Ключ сохранён (введите новый для замены)' : '$2a$10$...'}
             style={{
               backgroundColor: 'var(--bg-input)',
               borderColor: 'var(--border-medium)',
@@ -673,6 +702,7 @@ const IntegrationsSettingsCard: React.FC = () => {
 
       {/* Автообновление с GitHub */}
       <AppUpdateSettingsSection />
+        <div data-hdb-telemetry="" />
     </div>
   );
 };
@@ -687,7 +717,7 @@ const AppUpdateSettingsSection: React.FC = () => {
     currentVersion: string;
     latestVersion?: string;
     updateAvailable: boolean;
-    downloadUrl?: string;
+    token?: string;
     assetName?: string;
     message?: string;
   } | null>(null);
@@ -725,10 +755,10 @@ const AppUpdateSettingsSection: React.FC = () => {
   };
 
   const handleInstallUpdate = async () => {
-    if (!updateInfo?.downloadUrl) return;
+    if (!updateInfo?.token || !window.confirm('Установить проверенное обновление CraftSphere?')) return;
     setInstalling(true);
     try {
-      const res = await api.installAppUpdate(updateInfo.downloadUrl, updateInfo.assetName);
+      const res = await api.installAppUpdate(updateInfo.token);
       if (res.success) {
         toast.success('Обновление запущено', 'Установщик новой версии открыт');
       } else {
@@ -747,7 +777,7 @@ const AppUpdateSettingsSection: React.FC = () => {
             Обновления приложения (GitHub)
           </div>
           <div className="text-[11px] text-[var(--text-muted)]">
-            Текущая версия: v{updateInfo?.currentVersion || '1.4.0'} • Репозиторий: kotpers67-spec/craft-sphere
+            Текущая версия: v{updateInfo?.currentVersion || '1.5.0'} • Репозиторий: kotpers67-spec/craft-sphere
           </div>
         </div>
 
@@ -766,7 +796,7 @@ const AppUpdateSettingsSection: React.FC = () => {
             {checking ? 'Проверка...' : 'Проверить обновления'}
           </button>
 
-          {updateInfo?.updateAvailable && updateInfo.downloadUrl && (
+          {updateInfo?.updateAvailable && updateInfo.token && (
             <button
               type="button"
               onClick={handleInstallUpdate}

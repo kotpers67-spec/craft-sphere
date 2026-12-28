@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ModItem } from '@craft-sphere/shared';
-import { sanitizeFileName, ensureSafeTargetPath } from './security-validator.js';
-import { ResilientDownloader } from './resilient-downloader.js';
+import { sanitizeFileName } from './security-validator.js';
+import { ResilientDownloader, type DownloadProgressInfo } from './resilient-downloader.js';
 
 const SPIGET_API_URL = 'https://api.spiget.org/v2';
-const USER_AGENT = 'CraftSphere/1.0.0 (admin@craftsphere.local)';
+const USER_AGENT = 'CraftSphere/1.5.0 (admin@craftsphere.local)';
 
 export interface SpigetResource {
   id: number;
@@ -143,7 +143,7 @@ export class SpigetService {
 
           return {
             hits,
-            total_hits: hits.length >= safeLimit ? 100000 : offset + hits.length,
+            total_hits: offset + hits.length,
           };
         }
       }
@@ -156,7 +156,8 @@ export class SpigetService {
 
   public async install(
     resourceIdOrSlug: string,
-    customName?: string
+    customName?: string,
+    onProgress?: (info: DownloadProgressInfo) => void
   ): Promise<{ success: boolean; message: string; fileName?: string }> {
     const rawId = resourceIdOrSlug.replace(/^spigot-/, '');
     const numId = parseInt(rawId, 10);
@@ -181,6 +182,7 @@ export class SpigetService {
     try {
       const metaRes = await fetch(`${SPIGET_API_URL}/resources/${numId}`, {
         headers: { 'User-Agent': USER_AGENT },
+        signal: AbortSignal.timeout(8000),
       });
       if (metaRes.ok) {
         const meta = (await metaRes.json()) as SpigetResource;
@@ -259,6 +261,7 @@ export class SpigetService {
       customName: desiredFileName,
       timeoutMs: 45000,
       userAgent: USER_AGENT,
+      onProgress,
     });
 
     if (result.success && result.fileName) {

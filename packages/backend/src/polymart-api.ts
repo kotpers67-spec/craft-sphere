@@ -1,12 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pipeline } from 'node:stream/promises';
-import { Readable } from 'node:stream';
 import type { ModItem } from '@craft-sphere/shared';
-import { sanitizeFileName, ensureSafeTargetPath, validateDownloadUrl } from './security-validator.js';
+import { sanitizeFileName } from './security-validator.js';
+import { ResilientDownloader, type DownloadProgressInfo } from './resilient-downloader.js';
 
 const POLYMART_API_URL = 'https://api.polymart.org/v1';
-const USER_AGENT = 'CraftSphere/1.0.0 (admin@craftsphere.local)';
+const USER_AGENT = 'CraftSphere/1.5.0 (admin@craftsphere.local)';
 
 export class PolymartService {
   private serverDir: string;
@@ -78,7 +77,6 @@ export class PolymartService {
               projectType: 'plugin',
               source: 'polymart',
               sourceUrl: item.url || `https://polymart.org/resource/${item.id}`,
-              downloadUrl: item.url || undefined,
             };
           });
 
@@ -97,73 +95,49 @@ export class PolymartService {
 
   public async install(
     resourceIdOrSlug: string,
-    customName?: string
+    customName?: string,
+    onProgress?: (info: DownloadProgressInfo) => void
   ): Promise<{ success: boolean; message: string; fileName?: string }> {
     const rawId = resourceIdOrSlug.replace(/^polymart-/, '').trim();
-    const safeBase = sanitizeFileName(customName || rawId);
-    const fileName = safeBase.endsWith('.jar') ? safeBase : `${safeBase}.jar`;
-    const destPath = ensureSafeTargetPath(this.serverDir, 'plugins', fileName);
+    const pluginsDir = path.join(this.serverDir, 'plugins');
+    if (!fs.existsSync(pluginsDir)) {
+      fs.mkdirSync(pluginsDir, { recursive: true });
+    }
 
     const numId = parseInt(rawId, 10);
     if (!isNaN(numId)) {
       try {
         const infoUrl = `${POLYMART_API_URL}/getResourceInfo?resource_id=${numId}`;
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 8000);
         const res = await fetch(infoUrl, {
           headers: { 'User-Agent': USER_AGENT },
-          signal: controller.signal,
+          signal: AbortSignal.timeout(8000),
         });
-        clearTimeout(timeoutId);
 
         if (res.ok) {
           const body = (await res.json()) as any;
           const resource = body?.response?.resource;
           const directUrl = resource?.download_url || resource?.file?.url;
 
-          if (directUrl && typeof directUrl === 'string' && validateDownloadUrl(directUrl)) {
-            const dlController = new AbortController();
-            const dlTimeoutId = setTimeout(() => dlController.abort(), 20000);
-            try {
-              const dlRes = await fetch(directUrl, {
-                headers: { 'User-Agent': USER_AGENT },
-                signal: dlController.signal,
-                redirect: 'follow',
-              });
-
-              if (dlRes.url && !validateDownloadUrl(dlRes.url)) {
-                throw new Error(`Перенаправление на небезопасный URL заблокировано: ${dlRes.url}`);
-              }
-
-              if (dlRes.ok && dlRes.body) {
-                const nodeStream = Readable.fromWeb(dlRes.body as any);
-                await pipeline(nodeStream, fs.createWriteStream(destPath));
-
-                if (fs.existsSync(destPath)) {
-                  const stats = fs.statSync(destPath);
-                  if (stats.size > 1024) {
-                    return {
-                      success: true,
-                      message: `Плагин ${fileName} (${Math.round(stats.size / 1024)} КБ) успешно установлен из Polymart!`,
-                      fileName,
-                    };
-                  } else {
-                    try {
-                      fs.unlinkSync(destPath);
-                    } catch {}
-                  }
-                }
-              }
-            } finally {
-              clearTimeout(dlTimeoutId);
+          if (directUrl && typeof directUrl === 'string') {
+            const safeBase = sanitizeFileName(customName || resource?.title || rawId);
+            const fileName = safeBase.endsWith('.jar') ? safeBase : `${safeBase}.jar`;
+            const dlResult = await ResilientDownloader.download(directUrl, pluginsDir, {
+              customName: fileName,
+              timeoutMs: 45000,
+              userAgent: USER_AGENT,
+              onProgress,
+            });
+            if (dlResult.success && dlResult.fileName) {
+              return {
+                success: true,
+                message: `Плагин ${dlResult.fileName} (${Math.round((dlResult.size || 0) / 1024)} КБ) успешно установлен из Polymart!`,
+                fileName: dlResult.fileName,
+              };
             }
           }
         }
       } catch (err: any) {
         console.warn('[PolymartService] Ошибка Polymart API при скачивании:', err?.message || err);
-        try {
-          if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
-        } catch {}
       }
     }
 

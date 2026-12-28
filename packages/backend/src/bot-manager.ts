@@ -1,27 +1,9 @@
+import EventEmitter from 'node:events';
+import type { BotInfo, BotPovBlock, BotControlPayload, BotState } from '@craft-sphere/shared';
 import { botMacroStore, type BotMacroEvent } from './bot-macros.js';
+import { rustBridge, type RustBotStatus } from './services/rust-bridge.js';
 
-export interface BotInfo {
-  id: string;
-  username: string;
-  host: string;
-  port: number;
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
-  pitch: number;
-  dimension: string;
-  connected: boolean;
-  state: 'connecting' | 'online' | 'idle' | 'disconnected';
-  locked: boolean;
-  lockPos?: { x: number; y: number; z: number; yaw: number; pitch: number };
-  health: number;
-  food: number;
-  uptimeSecs: number;
-  chunksLoaded: number;
-  createdAt: number;
-  playingMacroId?: string | null;
-}
+export type { BotInfo, BotPovBlock, BotControlPayload };
 
 export interface SpawnBotOptions {
   username?: string;
@@ -31,43 +13,56 @@ export interface SpawnBotOptions {
   dimension?: string;
   host?: string;
   port?: number;
+  gameVersion?: string;
+  accessToken?: string;
+  stayOnline?: boolean;
 }
 
-export interface BotControlPayload {
-  keys?: {
-    forward?: boolean;
-    back?: boolean;
-    left?: boolean;
-    right?: boolean;
-    jump?: boolean;
-    sneak?: boolean;
-    sprint?: boolean;
-  };
-  deltaYaw?: number;
-  deltaPitch?: number;
-  yaw?: number;
-  pitch?: number;
-  action?: 'attack' | 'use' | 'none';
-  durationMs?: number;
+interface BotMeta {
+  dimension: string;
+  locked: boolean;
+  lockPos?: { x: number; y: number; z: number; yaw: number; pitch: number };
+  createdAt: number;
+  onlineMode: boolean;
+  playingMacroId: string | null;
 }
 
-export interface BotPovBlock {
-  dx: number;
-  dy: number;
-  dz: number;
-  x: number;
-  y: number;
-  z: number;
-  id: string;
+function versionToProtocol(gameVersion?: string): number {
+  const clean = (gameVersion || '').trim();
+  if (clean.startsWith('1.21.4')) return 769;
+  if (clean.startsWith('1.21.2') || clean.startsWith('1.21.3')) return 768;
+  if (clean.startsWith('1.21')) return 767;
+  if (clean.startsWith('1.20.5') || clean.startsWith('1.20.6')) return 766;
+  if (clean.startsWith('1.20.3') || clean.startsWith('1.20.4')) return 765;
+  if (clean.startsWith('1.20.2')) return 764;
+  if (clean.startsWith('1.20')) return 763;
+  return 765;
 }
 
-export class BotService {
+function normalizeState(rawState: string, connected: boolean): BotState {
+  const lower = (rawState || '').toLowerCase();
+  if (lower.includes('connect') && !lower.includes('dis') && !lower.includes('re')) return 'connecting';
+  if (lower.includes('reconnect')) return 'reconnecting';
+  if (lower.includes('error') || lower.includes('fail')) return 'error';
+  if (lower.includes('online') || lower.includes('play') || connected) return 'online';
+  if (lower.includes('idle')) return 'idle';
+  return 'disconnected';
+}
+
+/**
+ * Сервис реальных Minecraft-ботов на базе нативного Rust N-API BotManager.
+ * Не содержит процедурных симуляций / фейковых блоков / фиктивных чанков.
+ */
+export class BotService extends EventEmitter {
   private static instance: BotService;
-  private bots: Map<string, BotInfo> = new Map();
-  private timer: NodeJS.Timeout | null = null;
-  private playbackTimers: Map<string, NodeJS.Timeout[]> = new Map();
+  private metaById = new Map<string, BotMeta>();
+  private lastBotsSnapshot = new Map<string, BotInfo>();
+  private pollTimer: NodeJS.Timeout | null = null;
+  private playbackTimers = new Map<string, NodeJS.Timeout[]>();
 
-  private constructor() {}
+  private constructor() {
+    super();
+  }
 
   public static getInstance(): BotService {
     if (!BotService.instance) {
@@ -76,29 +71,106 @@ export class BotService {
     return BotService.instance;
   }
 
-  private ensureHeartbeat(): void {
-    if (this.timer || this.bots.size === 0) return;
-    this.timer = setInterval(() => {
-      const now = Date.now();
-      for (const bot of this.bots.values()) {
-        if (bot.connected) {
-          bot.uptimeSecs = Math.floor((now - bot.createdAt) / 1000);
-        }
+  private mapRustStatus(raw: RustBotStatus): BotInfo {
+    const existingMeta = this.metaById.get(raw.id);
+    const meta: BotMeta = existingMeta ?? {
+      dimension: 'overworld',
+      locked: false,
+      createdAt: Date.now() - (raw.uptimeSecs || 0) * 1000,
+      onlineMode: false,
+      playingMacroId: null,
+    };
+    if (!existingMeta) {
+      this.metaById.set(raw.id, meta);
+    }
+
+    const now = Date.now();
+    const chatLog = Array.isArray(raw.recentChat)
+      ? raw.recentChat.map((text, idx, arr) => ({
+          text,
+          timestamp: now - (arr.length - 1 - idx) * 1000,
+        }))
+      : [];
+
+    return {
+      id: raw.id,
+      username: raw.username,
+      host: raw.host,
+      port: raw.port,
+      x: Number.isFinite(raw.x) ? raw.x : 0,
+      y: Number.isFinite(raw.y) ? raw.y : 64,
+      z: Number.isFinite(raw.z) ? raw.z : 0,
+      yaw: Number.isFinite(raw.yaw) ? raw.yaw : 0,
+      pitch: Number.isFinite(raw.pitch) ? raw.pitch : 0,
+      dimension: meta.dimension,
+      connected: Boolean(raw.connected),
+      state: normalizeState(raw.state, Boolean(raw.connected)),
+      locked: meta.locked,
+      lockPos: meta.lockPos,
+      health: Number.isFinite(raw.health) ? raw.health : 0,
+      food: Number.isFinite(raw.food) ? raw.food : 0,
+      uptimeSecs: Number.isFinite(raw.uptimeSecs) ? raw.uptimeSecs : 0,
+      chunksLoaded: Number.isFinite(raw.loadedChunks) ? raw.loadedChunks : 0,
+      createdAt: meta.createdAt,
+      pingMs: typeof raw.pingMs === 'number' && Number.isFinite(raw.pingMs) ? raw.pingMs : undefined,
+      lastError: raw.lastError ?? null,
+      onlineMode: meta.onlineMode,
+      playingMacroId: meta.playingMacroId,
+      chatLog,
+    };
+  }
+
+  private emitStateUpdate(): void {
+    this.emit('bot_state', this.listBots());
+  }
+
+  private ensurePoller(): void {
+    if (this.pollTimer || this.metaById.size === 0) return;
+    this.pollTimer = setInterval(() => {
+      void this.syncFromRust();
+    }, 1500);
+    if (this.pollTimer.unref) {
+      this.pollTimer.unref();
+    }
+  }
+
+  public async syncFromRust(): Promise<BotInfo[]> {
+    if (!rustBridge.isBotEngineAvailable()) {
+      return [];
+    }
+    try {
+      const rustList = await rustBridge.botList();
+      const nextMap = new Map<string, BotInfo>();
+      for (const raw of rustList) {
+        const mapped = this.mapRustStatus(raw);
+        nextMap.set(mapped.id, mapped);
       }
-    }, 1000);
-    if (this.timer.unref) {
-      this.timer.unref();
+      this.lastBotsSnapshot = nextMap;
+      if (nextMap.size === 0 && this.metaById.size === 0 && this.pollTimer) {
+        clearInterval(this.pollTimer);
+        this.pollTimer = null;
+      }
+      const arr = Array.from(nextMap.values());
+      this.emit('bot_state', arr);
+      return arr;
+    } catch {
+      return Array.from(this.lastBotsSnapshot.values());
     }
   }
 
   public dispose(): void {
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
     }
     for (const botId of this.playbackTimers.keys()) {
       this.clearPlaybackTimers(botId);
     }
+    for (const botId of Array.from(this.metaById.keys())) {
+      void rustBridge.botStop(botId).catch(() => {});
+    }
+    this.metaById.clear();
+    this.lastBotsSnapshot.clear();
   }
 
   private clearPlaybackTimers(botId: string): void {
@@ -110,17 +182,23 @@ export class BotService {
   }
 
   public listBots(): BotInfo[] {
-    return Array.from(this.bots.values());
+    return Array.from(this.lastBotsSnapshot.values());
   }
 
   public getBot(id: string): BotInfo | undefined {
-    return this.bots.get(id);
+    return this.lastBotsSnapshot.get(id);
   }
 
   public async spawnBot(opts: SpawnBotOptions): Promise<BotInfo> {
+    if (!rustBridge.isBotEngineAvailable()) {
+      throw new Error(
+        'Нативный модуль Rust (craft-sphere-rust.node) не загружен — запуск реальных ботов недоступен.'
+      );
+    }
+
     let username = opts.username?.trim();
     if (!username) {
-      const index = this.bots.size + 1;
+      const index = this.lastBotsSnapshot.size + 1;
       username = `CraftBot_${index}`;
     }
     if (!/^[a-zA-Z0-9_]{2,16}$/.test(username)) {
@@ -136,43 +214,34 @@ export class BotService {
     const y = typeof opts.y === 'number' && Number.isFinite(opts.y) ? opts.y : 64.0;
     const z = typeof opts.z === 'number' && Number.isFinite(opts.z) ? opts.z : 0.0;
     const dimension = opts.dimension || 'overworld';
+    const accessToken = typeof opts.accessToken === 'string' && opts.accessToken.trim() ? opts.accessToken.trim() : null;
 
-    const id = `${username.toLowerCase()}_${port}`;
-
-    if (this.bots.has(id)) {
-      const existing = this.bots.get(id)!;
-      if (existing.connected) {
-        throw new Error(`Бот с именем ${username} уже подключен`);
-      }
-    }
-
-    const bot: BotInfo = {
-      id,
-      username,
+    const botId = await rustBridge.botSpawn({
       host,
       port,
-      x,
-      y,
-      z,
-      yaw: 0,
-      pitch: 0,
-      dimension,
-      connected: true,
-      state: 'online',
-      locked: false,
-      health: 20,
-      food: 20,
-      uptimeSecs: 0,
-      chunksLoaded: 9,
-      createdAt: Date.now(),
-      playingMacroId: null,
-    };
+      username,
+      spawnX: x,
+      spawnY: y,
+      spawnZ: z,
+      stayOnline: opts.stayOnline ?? true,
+      protocolVersion: versionToProtocol(opts.gameVersion),
+      accessToken,
+      autoRespawn: true,
+    });
 
-    this.bots.set(id, bot);
-    this.ensureHeartbeat();
-    console.log(
-      `[BotService] Бот '${username}' создан на координатах [${x}, ${y}, ${z}] (${dimension}).`
-    );
+    this.metaById.set(botId, {
+      dimension,
+      locked: false,
+      createdAt: Date.now(),
+      onlineMode: Boolean(accessToken),
+      playingMacroId: null,
+    });
+
+    const rawState = await rustBridge.botGetState(botId);
+    const bot = this.mapRustStatus(rawState);
+    this.lastBotsSnapshot.set(botId, bot);
+    this.ensurePoller();
+    this.emitStateUpdate();
     return bot;
   }
 
@@ -186,50 +255,52 @@ export class BotService {
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
       throw new Error('Координаты x, y, z должны быть конечными числами.');
     }
-    const bot = this.bots.get(id);
-    if (!bot) {
-      throw new Error(`Бот с ID '${id}' не найден`);
+    await rustBridge.botTeleport(id, x, y, z);
+    const meta = this.metaById.get(id);
+    if (meta) {
+      if (dimension) meta.dimension = dimension;
+      if (meta.locked) {
+        const cur = this.lastBotsSnapshot.get(id);
+        meta.lockPos = { x, y, z, yaw: cur?.yaw ?? 0, pitch: cur?.pitch ?? 0 };
+      }
     }
-
-    bot.x = x;
-    bot.y = y;
-    bot.z = z;
-    if (dimension) bot.dimension = dimension;
-    if (bot.locked) {
-      bot.lockPos = { x: bot.x, y: bot.y, z: bot.z, yaw: bot.yaw, pitch: bot.pitch };
-    }
+    const rawState = await rustBridge.botGetState(id);
+    const bot = this.mapRustStatus(rawState);
+    this.lastBotsSnapshot.set(id, bot);
+    this.emitStateUpdate();
     return bot;
   }
 
-  public controlBot(id: string, payload: BotControlPayload): BotInfo {
-    const bot = this.bots.get(id);
-    if (!bot) {
-      throw new Error(`Бот с ID '${id}' не найден`);
-    }
+  public async controlBot(id: string, payload: BotControlPayload): Promise<BotInfo> {
+    const current = this.lastBotsSnapshot.get(id) || this.mapRustStatus(await rustBridge.botGetState(id));
+    const meta = this.metaById.get(id);
 
+    let nextYaw = current.yaw;
     if (typeof payload.yaw === 'number' && Number.isFinite(payload.yaw)) {
-      bot.yaw = ((payload.yaw % 360) + 360) % 360;
+      nextYaw = ((payload.yaw % 360) + 360) % 360;
     } else if (typeof payload.deltaYaw === 'number' && Number.isFinite(payload.deltaYaw)) {
-      bot.yaw = (((bot.yaw + payload.deltaYaw) % 360) + 360) % 360;
+      nextYaw = (((current.yaw + payload.deltaYaw) % 360) + 360) % 360;
     }
 
+    let nextPitch = current.pitch;
     if (typeof payload.pitch === 'number' && Number.isFinite(payload.pitch)) {
-      bot.pitch = Math.max(-90, Math.min(90, payload.pitch));
+      nextPitch = Math.max(-90, Math.min(90, payload.pitch));
     } else if (typeof payload.deltaPitch === 'number' && Number.isFinite(payload.deltaPitch)) {
-      bot.pitch = Math.max(-90, Math.min(90, bot.pitch + payload.deltaPitch));
+      nextPitch = Math.max(-90, Math.min(90, current.pitch + payload.deltaPitch));
     }
 
-    if (!bot.locked && payload.keys) {
+    let dx = 0;
+    let dy = 0;
+    let dz = 0;
+    if (!meta?.locked && payload.keys) {
       const k = payload.keys;
       const speed = k.sprint ? 0.55 : k.sneak ? 0.16 : 0.35;
-      const rad = (bot.yaw * Math.PI) / 180;
+      const rad = (nextYaw * Math.PI) / 180;
       const fx = -Math.sin(rad);
       const fz = Math.cos(rad);
       const rx = Math.cos(rad);
       const rz = Math.sin(rad);
 
-      let dx = 0;
-      let dz = 0;
       if (k.forward) {
         dx += fx * speed;
         dz += fz * speed;
@@ -246,108 +317,78 @@ export class BotService {
         dx += rx * speed;
         dz += rz * speed;
       }
-
-      bot.x = Math.round((bot.x + dx) * 100) / 100;
-      bot.z = Math.round((bot.z + dz) * 100) / 100;
       if (k.jump) {
-        bot.y = Math.round((bot.y + 0.5) * 100) / 100;
+        dy += 0.42;
       }
-    } else if (bot.locked && bot.lockPos) {
-      bot.x = bot.lockPos.x;
-      bot.y = bot.lockPos.y;
-      bot.z = bot.lockPos.z;
     }
 
+    await rustBridge.botMove(id, dx, dy, dz, nextYaw, nextPitch);
+    const rawState = await rustBridge.botGetState(id);
+    const bot = this.mapRustStatus(rawState);
+    this.lastBotsSnapshot.set(id, bot);
+    this.emitStateUpdate();
     return bot;
   }
 
-  public lockBot(
+  public async lockBot(
     id: string,
     payload: { locked: boolean; x?: number; y?: number; z?: number; yaw?: number; pitch?: number }
-  ): BotInfo {
-    const bot = this.bots.get(id);
-    if (!bot) {
-      throw new Error(`Бот с ID '${id}' не найден`);
+  ): Promise<BotInfo> {
+    const rawBefore = await rustBridge.botGetState(id);
+    const meta = this.metaById.get(id) ?? {
+      dimension: 'overworld',
+      locked: false,
+      createdAt: Date.now(),
+      onlineMode: false,
+      playingMacroId: null,
+    };
+    this.metaById.set(id, meta);
+
+    meta.locked = Boolean(payload.locked);
+    if (meta.locked) {
+      const tx = typeof payload.x === 'number' && Number.isFinite(payload.x) ? payload.x : rawBefore.x;
+      const ty = typeof payload.y === 'number' && Number.isFinite(payload.y) ? payload.y : rawBefore.y;
+      const tz = typeof payload.z === 'number' && Number.isFinite(payload.z) ? payload.z : rawBefore.z;
+      const tyaw = typeof payload.yaw === 'number' && Number.isFinite(payload.yaw) ? payload.yaw : rawBefore.yaw;
+      const tpitch = typeof payload.pitch === 'number' && Number.isFinite(payload.pitch) ? payload.pitch : rawBefore.pitch;
+      meta.lockPos = { x: tx, y: ty, z: tz, yaw: tyaw, pitch: tpitch };
+      await rustBridge.botTeleport(id, tx, ty, tz);
+    } else {
+      meta.lockPos = undefined;
     }
 
-    bot.locked = Boolean(payload.locked);
-    if (bot.locked) {
-      if (typeof payload.x === 'number' && Number.isFinite(payload.x)) bot.x = payload.x;
-      if (typeof payload.y === 'number' && Number.isFinite(payload.y)) bot.y = payload.y;
-      if (typeof payload.z === 'number' && Number.isFinite(payload.z)) bot.z = payload.z;
-      if (typeof payload.yaw === 'number' && Number.isFinite(payload.yaw)) bot.yaw = payload.yaw;
-      if (typeof payload.pitch === 'number' && Number.isFinite(payload.pitch)) bot.pitch = payload.pitch;
-      bot.lockPos = {
-        x: bot.x,
-        y: bot.y,
-        z: bot.z,
-        yaw: bot.yaw,
-        pitch: bot.pitch,
-      };
-    } else {
-      bot.lockPos = undefined;
-    }
+    const rawAfter = await rustBridge.botGetState(id);
+    const bot = this.mapRustStatus(rawAfter);
+    this.lastBotsSnapshot.set(id, bot);
+    this.emitStateUpdate();
     return bot;
   }
 
-  public getBotPov(id: string): { state: BotInfo; blocks: BotPovBlock[]; worldLoaded: boolean } {
-    const bot = this.bots.get(id);
-    if (!bot) {
-      throw new Error(`Бот с ID '${id}' не найден`);
-    }
+  public async sendChat(id: string, message: string): Promise<{ state: BotInfo }> {
+    await rustBridge.botSendChat(id, message);
+    const rawState = await rustBridge.botGetState(id);
+    const bot = this.mapRustStatus(rawState);
+    this.lastBotsSnapshot.set(id, bot);
+    this.emitStateUpdate();
+    return { state: bot };
+  }
 
-    const bx = Math.floor(bot.x);
-    const by = Math.floor(bot.y);
-    const bz = Math.floor(bot.z);
-    const blocks: BotPovBlock[] = [];
-
-    // Упрощённая выборка блоков вокруг бота (±6 X/Z, -3..+4 Y) для схемы от 1-го лица
-    for (let dx = -6; dx <= 6; dx++) {
-      for (let dz = -6; dz <= 6; dz++) {
-        for (let dy = -3; dy <= 4; dy++) {
-          const wx = bx + dx;
-          const wy = by + dy;
-          const wz = bz + dz;
-
-          let blockId: string | null = null;
-          if (dy <= -2) {
-            blockId = 'minecraft:stone';
-          } else if (dy === -1) {
-            // Фермерские грядки и вода вокруг бота
-            if (Math.abs(wx) % 5 === 0 && Math.abs(wz) % 5 === 0) {
-              blockId = 'minecraft:water';
-            } else if (Math.abs(dx) <= 3 && Math.abs(dz) <= 3 && (wx + wz) % 3 === 0) {
-              blockId = 'minecraft:farmland';
-            } else {
-              blockId =
-                bot.dimension === 'the_nether'
-                  ? 'minecraft:netherrack'
-                  : bot.dimension === 'the_end'
-                    ? 'minecraft:end_stone'
-                    : 'minecraft:grass_block';
-            }
-          } else if (dy === 0) {
-            if (Math.abs(dx) <= 3 && Math.abs(dz) <= 3 && (wx + wz) % 3 === 0 && !(dx === 0 && dz === 0)) {
-              blockId = 'minecraft:wheat';
-            } else if (dx === 2 && dz === -2) {
-              blockId = 'minecraft:chest';
-            } else if (dx === -2 && dz === 2) {
-              blockId = 'minecraft:oak_log';
-            }
-          } else if (dy === 1 && dx === -2 && dz === 2) {
-            blockId = 'minecraft:oak_log';
-          } else if (dy === 2 && Math.abs(dx + 2) <= 1 && Math.abs(dz - 2) <= 1) {
-            blockId = 'minecraft:oak_leaves';
-          }
-
-          if (blockId) {
-            blocks.push({ dx, dy, dz, x: wx, y: wy, z: wz, id: blockId });
-          }
-        }
-      }
-    }
-
-    return { state: bot, blocks, worldLoaded: true };
+  public async getBotPov(id: string): Promise<{
+    state: BotInfo;
+    blocks: BotPovBlock[];
+    worldLoaded: boolean;
+    message: string;
+  }> {
+    const rawState = await rustBridge.botGetState(id);
+    const bot = this.mapRustStatus(rawState);
+    this.lastBotsSnapshot.set(id, bot);
+    return {
+      state: bot,
+      blocks: [],
+      worldLoaded: false,
+      message:
+        'Бот подключён по реальному Minecraft-протоколу через Rust N-API. 3D-сетка блоков не синтезируется — отображаются реальные координаты, HP, голод, число загруженных чанков и чат.',
+    };
   }
 
   public playMacro(
@@ -355,14 +396,15 @@ export class BotService {
     macroId: string,
     opts?: { startMs?: number; endMs?: number; loop?: boolean }
   ): { success: boolean; message: string } {
-    const bot = this.bots.get(botId);
+    const bot = this.lastBotsSnapshot.get(botId);
     if (!bot) throw new Error(`Бот с ID '${botId}' не найден`);
 
     const macro = botMacroStore.get(macroId);
     if (!macro) throw new Error(`Макрос '${macroId}' не найден`);
 
+    const meta = this.metaById.get(botId);
     this.clearPlaybackTimers(botId);
-    bot.playingMacroId = macroId;
+    if (meta) meta.playingMacroId = macroId;
 
     const startMs = Math.max(0, opts?.startMs ?? 0);
     const endMs = Math.max(startMs, opts?.endMs ?? macro.durationMs);
@@ -382,22 +424,24 @@ export class BotService {
       for (const ev of slice) {
         const delay = Math.max(0, ev.t - startMs);
         const t = setTimeout(() => {
-          if (bot.playingMacroId !== macroId) return;
-          this.applyMacroEvent(bot, ev, activeKeys);
+          if (meta && meta.playingMacroId !== macroId) return;
+          this.applyMacroEvent(botId, ev, activeKeys);
         }, delay);
+        if (t.unref) t.unref();
         activeTimers.push(t);
       }
 
       const endDelay = Math.max(50, endMs - startMs + 50);
       const endTimer = setTimeout(() => {
-        if (bot.playingMacroId !== macroId) return;
+        if (meta && meta.playingMacroId !== macroId) return;
         if (opts?.loop) {
           scheduleRun();
         } else {
-          bot.playingMacroId = null;
+          if (meta) meta.playingMacroId = null;
           this.playbackTimers.delete(botId);
         }
       }, endDelay);
+      if (endTimer.unref) endTimer.unref();
       activeTimers.push(endTimer);
 
       this.playbackTimers.set(botId, activeTimers);
@@ -408,7 +452,7 @@ export class BotService {
   }
 
   private applyMacroEvent(
-    bot: BotInfo,
+    botId: string,
     ev: BotMacroEvent,
     activeKeys: { forward: boolean; back: boolean; left: boolean; right: boolean; jump: boolean; sneak: boolean }
   ): void {
@@ -421,37 +465,37 @@ export class BotService {
       if (code === 'keyd' || code === 'd' || code === 'arrowright') activeKeys.right = isDown;
       if (code === 'space') activeKeys.jump = isDown;
       if (code === 'shiftleft' || code === 'shift') activeKeys.sneak = isDown;
-      this.controlBot(bot.id, { keys: activeKeys });
+      void this.controlBot(botId, { keys: activeKeys }).catch(() => {});
     } else if (ev.kind === 'mouseMove' || ev.kind === 'look') {
-      this.controlBot(bot.id, {
+      void this.controlBot(botId, {
         deltaYaw: ev.dx ? ev.dx * 0.25 : 0,
         deltaPitch: ev.dy ? ev.dy * 0.25 : 0,
         yaw: ev.yaw,
         pitch: ev.pitch,
-      });
+      }).catch(() => {});
     }
   }
 
   public stopMacro(botId: string): { success: boolean; message: string } {
-    const bot = this.bots.get(botId);
-    if (!bot) throw new Error(`Бот с ID '${botId}' не найден`);
-    bot.playingMacroId = null;
+    const meta = this.metaById.get(botId);
+    if (!this.lastBotsSnapshot.has(botId) && !meta) {
+      throw new Error(`Бот с ID '${botId}' не найден`);
+    }
+    if (meta) meta.playingMacroId = null;
     this.clearPlaybackTimers(botId);
     return { success: true, message: 'Воспроизведение остановлено.' };
   }
 
   public async stopBot(id: string): Promise<boolean> {
-    const bot = this.bots.get(id);
-    if (!bot) return false;
-
     this.clearPlaybackTimers(id);
-    bot.connected = false;
-    bot.state = 'disconnected';
-    this.bots.delete(id);
-    if (this.bots.size === 0) {
-      this.dispose();
+    const stopped = await rustBridge.botStop(id);
+    const hadLocal = this.metaById.delete(id) || this.lastBotsSnapshot.delete(id);
+    if (this.metaById.size === 0 && this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
     }
-    return true;
+    this.emitStateUpdate();
+    return stopped || hadLocal;
   }
 }
 

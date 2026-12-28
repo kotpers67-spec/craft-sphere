@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Play,
   Square,
@@ -65,14 +65,22 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const { layout } = useTheme();
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toast = useToast();
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const copyAddress = async () => {
     const ok = await copyToClipboard(serverAddress);
     if (ok) {
       setCopied(true);
       toast.success('Адрес скопирован', serverAddress);
-      setTimeout(() => setCopied(false), 2000);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
     } else {
       toast.error('Ошибка копирования', 'Не удалось скопировать адрес');
     }
@@ -91,12 +99,12 @@ export const Header: React.FC<HeaderProps> = ({
           backgroundColor: 'var(--bg-header)',
           borderColor: 'var(--border-subtle)',
         } as any}
-        className="relative min-h-14 py-2 border-b px-3 pr-[148px] flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 select-none min-w-0"
+        className="relative min-h-14 h-14 py-2 border-b px-3 pr-[148px] flex items-center justify-between gap-2 select-none min-w-0"
       >
         {/* Left: Brand (split only) + Server Switcher + Status + Address */}
         <div
           style={{ WebkitAppRegion: 'no-drag' } as any}
-          className="flex items-center gap-2 min-w-0 shrink-0"
+          className="flex items-center gap-2 min-w-0 shrink"
         >
           {layout === 'split' && (
             <div
@@ -108,7 +116,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )}
 
-          <div className="w-[140px] lg:w-[165px] min-w-0 shrink-0 overflow-hidden">
+          <div className="w-[132px] xl:w-[165px] min-w-[100px] shrink overflow-hidden">
             <ServerSelector
               servers={servers}
               currentServerId={currentServerId}
@@ -132,7 +140,7 @@ export const Header: React.FC<HeaderProps> = ({
               borderColor: 'var(--border-subtle)',
               color: 'var(--text-secondary)',
             }}
-            className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-md border hover:text-[var(--text-primary)] transition-colors min-w-0 max-w-[190px]"
+            className="hidden 2xl:flex items-center gap-1.5 px-2.5 py-1 rounded-md border hover:text-[var(--text-primary)] transition-colors min-w-0 max-w-[190px]"
           >
             <span className="text-[11px] font-mono tabular-nums truncate">{serverAddress}</span>
             {copied ? (
@@ -146,21 +154,22 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Center: Ctrl+K Command Palette Trigger Bar */}
         <div
           style={{ WebkitAppRegion: 'no-drag' } as any}
-          className="flex-1 flex justify-center min-w-[120px] px-1"
+          className="flex-1 flex justify-center min-w-[36px] px-0.5"
         >
           <button
             type="button"
             onClick={onOpenCommandPalette}
+            title="Команды и страницы (Ctrl+K)"
             style={{
               backgroundColor: 'var(--bg-panel)',
               borderColor: 'var(--border-subtle)',
               color: 'var(--text-muted)',
             }}
-            className="w-full min-w-[120px] max-w-md h-8 px-2.5 rounded-md border hover:border-[var(--border-medium)] flex items-center justify-between gap-2 text-xs transition-colors"
+            className="w-8 xl:w-full xl:max-w-md h-8 px-0 xl:px-2.5 rounded-md border hover:border-[var(--border-medium)] flex items-center justify-center xl:justify-between gap-2 text-xs transition-colors shrink-0 xl:shrink min-w-0"
           >
             <div className="flex items-center gap-2 min-w-0">
               <Search style={{ color: 'var(--accent)' }} className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Команды и страницы…</span>
+              <span className="hidden xl:inline truncate">Команды и страницы…</span>
             </div>
             <kbd
               style={{
@@ -168,7 +177,7 @@ export const Header: React.FC<HeaderProps> = ({
                 borderColor: 'var(--border-subtle)',
                 color: 'var(--text-secondary)',
               }}
-              className="hidden xl:inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums shrink-0"
+              className="hidden 2xl:inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-mono tabular-nums shrink-0"
             >
               Ctrl+K
             </kbd>
@@ -178,7 +187,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Right: Quick Controls (Protected by pr-[148px] for Electron window buttons) */}
         <div
           style={{ WebkitAppRegion: 'no-drag' } as any}
-          className="flex items-center flex-wrap lg:flex-nowrap gap-1.5 min-w-0 shrink-0"
+          className="flex items-center flex-nowrap gap-1.5 min-w-0 shrink-0"
         >
           {onOpenImport && (
             <button
@@ -222,10 +231,10 @@ export const Header: React.FC<HeaderProps> = ({
                 borderColor: 'var(--accent)',
                 color: 'var(--text-primary)',
               }}
-              className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-opacity hover:opacity-90 shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 h-8 w-8 xl:w-auto px-0 xl:px-2.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-opacity hover:opacity-90 shrink-0"
             >
               <LogIn style={{ color: 'var(--accent)' }} className="w-3.5 h-3.5 shrink-0" />
-              <span>Войти</span>
+              <span className="hidden xl:inline">Войти</span>
             </button>
           )}
 
@@ -239,10 +248,10 @@ export const Header: React.FC<HeaderProps> = ({
                 borderColor: 'var(--accent)',
                 color: 'var(--text-primary)',
               }}
-              className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-opacity hover:opacity-90 shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 h-8 w-8 xl:w-auto px-0 xl:px-2.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-opacity hover:opacity-90 shrink-0"
             >
               <Gamepad2 style={{ color: 'var(--accent)' }} className="w-3.5 h-3.5 shrink-0" />
-              <span>Играть</span>
+              <span className="hidden xl:inline">Играть</span>
             </button>
           )}
 
@@ -253,7 +262,7 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={onStart}
               style={{ backgroundColor: 'var(--accent)' }}
-              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md hover:opacity-90 text-white font-semibold text-xs whitespace-nowrap transition-opacity shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 xl:px-3 rounded-md hover:opacity-90 text-white font-semibold text-xs whitespace-nowrap transition-opacity shrink-0"
             >
               <Play className="w-3.5 h-3.5 fill-current shrink-0" />
               <span>Запустить</span>
@@ -267,16 +276,16 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={onRestart}
                 disabled={isStarting}
                 title="Перезагрузить сервер"
-                className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md bg-[#f59e0b]/10 hover:bg-[#f59e0b]/20 border border-[#f59e0b]/30 text-[#f59e0b] text-xs font-semibold whitespace-nowrap transition-colors disabled:opacity-50 shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 h-8 px-2 xl:px-3 rounded-md bg-[#f59e0b]/10 hover:bg-[#f59e0b]/20 border border-[#f59e0b]/30 text-[#f59e0b] text-xs font-semibold whitespace-nowrap transition-colors disabled:opacity-50 shrink-0"
               >
                 <RotateCw className="w-3.5 h-3.5 shrink-0" />
-                <span>Рестарт</span>
+                <span className="hidden xl:inline">Рестарт</span>
               </button>
               <button
                 type="button"
                 onClick={onStop}
                 disabled={isStopping}
-                className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/30 text-[#ef4444] font-semibold text-xs whitespace-nowrap transition-colors shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 xl:px-3 rounded-md bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/30 text-[#ef4444] font-semibold text-xs whitespace-nowrap transition-colors shrink-0"
               >
                 <Square className="w-3.5 h-3.5 fill-current shrink-0" />
                 <span>Стоп</span>

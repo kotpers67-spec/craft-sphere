@@ -126,13 +126,12 @@ pub fn accept_eula(server_dir: &Path) -> Result<()> {
         preserved_lines.push("eula=true".to_string());
     }
 
-    let tmp_path = server_dir.join(format!("{}.tmp.{}", EULA_FILE_NAME, std::process::id()));
+    let tmp_path = server_dir.join(format!("{}.tmp.{}", EULA_FILE_NAME, uuid::Uuid::new_v4()));
 
     {
         let mut tmp_file = OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .open(&tmp_path)?;
 
         for line in &preserved_lines {
@@ -143,13 +142,33 @@ pub fn accept_eula(server_dir: &Path) -> Result<()> {
         tmp_file.sync_all()?;
     }
 
-    if let Err(_err) = fs::rename(&tmp_path, &eula_path) {
-        if eula_path.exists() {
-            let _ = fs::remove_file(&eula_path);
+    // На Windows rename поверх существующего файла иногда возвращает ошибку;
+    // используем атомарную замену или резервный перенос с откатом.
+    if let Err(err) = fs::rename(&tmp_path, &eula_path) {
+        #[cfg(windows)]
+        {
+            let _ = err;
+            let swap_path = server_dir.join(format!("{}.old.{}", EULA_FILE_NAME, uuid::Uuid::new_v4()));
+            if eula_path.exists() {
+                fs::rename(&eula_path, &swap_path).map_err(|e| {
+                    let _ = fs::remove_file(&tmp_path);
+                    e
+                })?;
+                if let Err(swap_err) = fs::rename(&tmp_path, &eula_path) {
+                    let _ = fs::rename(&swap_path, &eula_path);
+                    let _ = fs::remove_file(&tmp_path);
+                    return Err(swap_err);
+                }
+                let _ = fs::remove_file(&swap_path);
+            } else {
+                let _ = fs::remove_file(&tmp_path);
+                return Err(err);
+            }
         }
-        if let Err(fallback_err) = fs::rename(&tmp_path, &eula_path) {
+        #[cfg(not(windows))]
+        {
             let _ = fs::remove_file(&tmp_path);
-            return Err(fallback_err);
+            return Err(err);
         }
     }
 

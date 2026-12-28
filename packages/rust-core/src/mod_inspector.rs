@@ -115,22 +115,28 @@ pub fn inspect_reader<R: Read + Seek>(
 ) -> Result<ModOrPluginInfo, ModInspectorError> {
     let mut archive = ZipArchive::new(reader)?;
 
+    let mut paper_plugin_yml_entry = None;
     let mut plugin_yml_entry = None;
     let mut fabric_json_entry = None;
     let mut forge_toml_entry = None;
 
     for name in archive.file_names() {
         let normalized = name.replace('\\', "/").to_ascii_lowercase();
-        if normalized == "plugin.yml" || normalized == "paper-plugin.yml" {
+        if normalized == "paper-plugin.yml" {
+            paper_plugin_yml_entry = Some(name.to_string());
+            break; // наивысший приоритет — ранний выход
+        } else if normalized == "plugin.yml" {
             plugin_yml_entry = Some(name.to_string());
-        } else if normalized == "fabric.mod.json" {
+        } else if normalized == "fabric.mod.json" && fabric_json_entry.is_none() {
             fabric_json_entry = Some(name.to_string());
-        } else if normalized == "meta-inf/mods.toml" {
+        } else if (normalized == "meta-inf/mods.toml" || normalized == "meta-inf/neoforge.mods.toml")
+            && forge_toml_entry.is_none()
+        {
             forge_toml_entry = Some(name.to_string());
         }
     }
 
-    if let Some(entry_name) = plugin_yml_entry {
+    if let Some(entry_name) = paper_plugin_yml_entry.or(plugin_yml_entry) {
         let content = read_entry_string(&mut archive, &entry_name)?;
         return parse_plugin_yml(&content, file_name, file_size_bytes);
     }
@@ -189,9 +195,87 @@ fn parse_plugin_yml(
     let mut dependencies = Vec::new();
 
     let mut current_list_key: Option<String> = None;
+    let mut block_scalar_key: Option<String> = None;
+    let mut block_scalar_style: char = '|'; // '|' (literal) or '>' (folded)
+    let mut block_scalar_chomp: char = 'c'; // 'c' (clip), '-' (strip), '+' (keep)
+    let mut block_scalar_indent: Option<usize> = None;
+    let mut block_scalar_lines: Vec<String> = Vec::new();
+
+    let flush_block_scalar = |key: &mut Option<String>,
+                              style: char,
+                              chomp: char,
+                              lines: &mut Vec<String>,
+                              description: &mut Option<String>| {
+        if let Some(k) = key.take() {
+            if k == "description" {
+                let mut joined = if style == '>' {
+                    let mut out = String::new();
+                    for (i, line) in lines.iter().enumerate() {
+                        if line.is_empty() {
+                            out.push('\n');
+                        } else {
+                            if i > 0 && !out.ends_with('\n') {
+                                out.push(' ');
+                            }
+                            out.push_str(line);
+                        }
+                    }
+                    out
+                } else {
+                    lines.join("\n")
+                };
+                match chomp {
+                    '-' => {
+                        while joined.ends_with('\n') {
+                            joined.pop();
+                        }
+                    }
+                    '+' => {
+                        if !lines.is_empty() && !joined.ends_with('\n') {
+                            joined.push('\n');
+                        }
+                    }
+                    _ => {
+                        let trimmed_end = joined.trim_end_matches('\n').to_string();
+                        joined = trimmed_end;
+                    }
+                }
+                *description = Some(joined);
+            }
+            lines.clear();
+        }
+    };
 
     for raw_line in content.lines() {
+        let indent = raw_line.len() - raw_line.trim_start().len();
         let trimmed = raw_line.trim();
+
+        if block_scalar_key.is_some() {
+            if trimmed.is_empty() {
+                block_scalar_lines.push(String::new());
+                continue;
+            }
+            if indent > 0 {
+                let base_indent = *block_scalar_indent.get_or_insert(indent);
+                let line_slice = if raw_line.len() >= base_indent {
+                    &raw_line[base_indent..]
+                } else {
+                    trimmed
+                };
+                block_scalar_lines.push(line_slice.trim_end().to_string());
+                continue;
+            } else {
+                flush_block_scalar(
+                    &mut block_scalar_key,
+                    block_scalar_style,
+                    block_scalar_chomp,
+                    &mut block_scalar_lines,
+                    &mut description,
+                );
+                block_scalar_indent = None;
+            }
+        }
+
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
@@ -216,72 +300,89 @@ fn parse_plugin_yml(
             continue;
         }
 
-        let indent = raw_line.len() - raw_line.trim_start().len();
         if indent == 0 {
             if let Some((k, v)) = trimmed.split_once(':') {
-            let key = k.trim().to_ascii_lowercase();
-            let val = v.trim();
+                let key = k.trim().to_ascii_lowercase();
+                let val = v.trim();
 
-            current_list_key = None;
+                current_list_key = None;
 
-            match key.as_str() {
-                "name" => {
-                    name = Some(clean_yaml_val(val));
+                // Поддержка многострочных YAML block scalars: >, >-, >+, |, |-, |+
+                if matches!(val, ">" | ">-" | ">+" | "|" | "|-" | "|+") {
+                    block_scalar_key = Some(key);
+                    block_scalar_style = val.chars().next().unwrap_or('|');
+                    block_scalar_chomp = val.chars().nth(1).unwrap_or('c');
+                    block_scalar_indent = None;
+                    block_scalar_lines.clear();
+                    continue;
                 }
-                "version" => {
-                    version = Some(clean_yaml_val(val));
-                }
-                "api-version" => {
-                    api_version = Some(clean_yaml_val(val));
-                }
-                "description" => {
-                    description = Some(clean_yaml_val(val));
-                }
-                "author" => {
-                    let a = clean_yaml_val(val);
-                    if !a.is_empty() && !authors.contains(&a) {
-                        authors.push(a);
+
+                match key.as_str() {
+                    "name" => {
+                        name = Some(clean_yaml_val(val));
                     }
-                }
-                "authors" => {
-                    if val.starts_with('[') && val.ends_with(']') {
-                        let parsed = parse_flow_sequence(val);
-                        for item in parsed {
-                            if !authors.contains(&item) {
-                                authors.push(item);
-                            }
-                        }
-                    } else if val.is_empty() {
-                        current_list_key = Some("authors".to_string());
-                    } else {
+                    "version" => {
+                        version = Some(clean_yaml_val(val));
+                    }
+                    "api-version" => {
+                        api_version = Some(clean_yaml_val(val));
+                    }
+                    "description" => {
+                        description = Some(clean_yaml_val(val));
+                    }
+                    "author" => {
                         let a = clean_yaml_val(val);
                         if !a.is_empty() && !authors.contains(&a) {
                             authors.push(a);
                         }
                     }
-                }
-                "depend" | "softdepend" => {
-                    if val.starts_with('[') && val.ends_with(']') {
-                        let parsed = parse_flow_sequence(val);
-                        for item in parsed {
-                            if !dependencies.contains(&item) {
-                                dependencies.push(item);
+                    "authors" => {
+                        if val.starts_with('[') && val.ends_with(']') {
+                            let parsed = parse_flow_sequence(val);
+                            for item in parsed {
+                                if !authors.contains(&item) {
+                                    authors.push(item);
+                                }
+                            }
+                        } else if val.is_empty() {
+                            current_list_key = Some("authors".to_string());
+                        } else {
+                            let a = clean_yaml_val(val);
+                            if !a.is_empty() && !authors.contains(&a) {
+                                authors.push(a);
                             }
                         }
-                    } else if val.is_empty() {
-                        current_list_key = Some(key);
-                    } else {
-                        let d = clean_yaml_val(val);
-                        if !d.is_empty() && !dependencies.contains(&d) {
-                            dependencies.push(d);
+                    }
+                    "depend" | "softdepend" => {
+                        if val.starts_with('[') && val.ends_with(']') {
+                            let parsed = parse_flow_sequence(val);
+                            for item in parsed {
+                                if !dependencies.contains(&item) {
+                                    dependencies.push(item);
+                                }
+                            }
+                        } else if val.is_empty() {
+                            current_list_key = Some(key);
+                        } else {
+                            let d = clean_yaml_val(val);
+                            if !d.is_empty() && !dependencies.contains(&d) {
+                                dependencies.push(d);
+                            }
                         }
                     }
+                    _ => {}
                 }
-                _ => {}
             }
         }
-        }
     }
+
+    flush_block_scalar(
+        &mut block_scalar_key,
+        block_scalar_style,
+        block_scalar_chomp,
+        &mut block_scalar_lines,
+        &mut description,
+    );
 
     let resolved_name = name.unwrap_or_else(|| {
         Path::new(&file_name)
@@ -653,5 +754,34 @@ description="JEI item and recipe viewer"
         assert_eq!(info.name, "Just Enough Items");
         assert_eq!(info.version, "15.2.0.27");
         assert_eq!(info.authors, vec!["mezz"]);
+    }
+
+    #[test]
+    fn test_parse_plugin_yml_multiline_and_paper_priority() {
+        let folded = "name: Demo\nversion: 1.0\ndescription: >-\n  First line\n  second line\nauthors:\n  - Alice\n";
+        let info = parse_plugin_yml(folded, "Demo.jar".to_string(), 10).unwrap();
+        assert_eq!(info.description.as_deref(), Some("First line second line"));
+        assert_eq!(info.authors, vec!["Alice"]);
+
+        let literal = "name: Demo2\nversion: 2.0\ndescription: |\n  Line A\n  Line B\n";
+        let info2 = parse_plugin_yml(literal, "Demo2.jar".to_string(), 10).unwrap();
+        assert_eq!(info2.description.as_deref(), Some("Line A\nLine B"));
+
+        // Проверяем приоритет paper-plugin.yml даже если он идёт раньше plugin.yml в ZIP
+        use std::io::{Cursor, Write};
+        use zip::write::SimpleFileOptions;
+        let mut buf = Cursor::new(Vec::new());
+        {
+            let mut zw = zip::ZipWriter::new(&mut buf);
+            zw.start_file("paper-plugin.yml", SimpleFileOptions::default()).unwrap();
+            zw.write_all(b"name: PaperWinner\nversion: 9.9.9\n").unwrap();
+            zw.start_file("plugin.yml", SimpleFileOptions::default()).unwrap();
+            zw.write_all(b"name: BukkitFallback\nversion: 0.0.1\n").unwrap();
+            zw.finish().unwrap();
+        }
+        buf.set_position(0);
+        let picked = inspect_reader(buf, "test.jar".to_string(), 100).unwrap();
+        assert_eq!(picked.name, "PaperWinner");
+        assert_eq!(picked.version, "9.9.9");
     }
 }

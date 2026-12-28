@@ -16,7 +16,17 @@ export interface DeepLinkPayload {
 
 export const PROTOCOL_SCHEME = 'craft-sphere';
 
+const MAX_DEEP_LINK_LENGTH = 2048;
 const ALLOWED_PROTOS = new Set<DeepLinkTunnelProto>(['playit', 'zerotier', 'upnp', 'lan', 'vpn']);
+const FORBIDDEN_PARAM_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function setSafeParam(target: Record<string, string>, rawKey: string, val: string): void {
+  const key = rawKey.trim();
+  if (!key || FORBIDDEN_PARAM_KEYS.has(key) || FORBIDDEN_PARAM_KEYS.has(key.toLowerCase())) {
+    return;
+  }
+  target[key] = val;
+}
 
 function normalizeProto(raw?: string): DeepLinkTunnelProto | undefined {
   if (!raw) return undefined;
@@ -68,6 +78,7 @@ export function findDeepLinkUrl(argv: string[]): string | null {
   for (const arg of argv) {
     if (typeof arg !== 'string') continue;
     const clean = arg.trim().replace(/^["']|["']$/g, '');
+    if (clean.length > MAX_DEEP_LINK_LENGTH) continue;
     if (
       clean.startsWith('craft-sphere://') ||
       clean.startsWith('craft-sphere:') ||
@@ -87,9 +98,11 @@ export function findDeepLinkUrl(argv: string[]): string | null {
  * - craft-sphere://room/A7B9K2
  * - craftsphere://join?room=A7B9K2
  * - craft-sphere://server/start
+ * Использует Object.create(null) и фильтрацию ключей для защиты от prototype pollution.
  */
 export function parseDeepLink(rawUrl: string): DeepLinkPayload {
-  const cleanUrl = rawUrl.trim().replace(/^["']|["']$/g, '');
+  const safeInput = typeof rawUrl === 'string' ? rawUrl.slice(0, MAX_DEEP_LINK_LENGTH) : '';
+  const cleanUrl = safeInput.trim().replace(/^["']|["']$/g, '');
   let parsedUrl: URL | null = null;
 
   try {
@@ -99,14 +112,14 @@ export function parseDeepLink(rawUrl: string): DeepLinkPayload {
     // Fallback to regex parsing below
   }
 
-  const params: Record<string, string> = {};
+  const params: Record<string, string> = Object.create(null);
   let parsedPath = '';
   let code: string | undefined;
   let action: string | undefined;
 
   if (parsedUrl) {
     parsedUrl.searchParams.forEach((val, key) => {
-      params[key] = val;
+      setSafeParam(params, key, val);
     });
 
     const host = (parsedUrl.hostname || parsedUrl.host || '').toLowerCase();
@@ -155,7 +168,7 @@ export function parseDeepLink(rawUrl: string): DeepLinkPayload {
         try {
           const search = new URLSearchParams(match[3]);
           search.forEach((val, key) => {
-            params[key] = val;
+            setSafeParam(params, key, val);
           });
         } catch {}
       }

@@ -13,21 +13,23 @@ import {
   X,
   RefreshCw,
   Edit3,
-  Download,
   AlertCircle,
   Check,
   Upload,
   Search,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { useToast } from '../components/Toast';
 import type { FileEntry } from '@craft-sphere/shared';
 
 export const FilesPage: React.FC = () => {
+  const toast = useToast();
   const [currentPath, setCurrentPath] = useState<string>('');
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [editingFile, setEditingFile] = useState<{ path: string; name: string } | null>(null);
   const [editorContent, setEditorContent] = useState<string>('');
+  const [editorError, setEditorError] = useState<string | null>(null);
   const [editorLoading, setEditorLoading] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
@@ -111,28 +113,34 @@ export const FilesPage: React.FC = () => {
   const openFileEditor = async (file: FileEntry) => {
     setEditingFile({ path: file.path, name: file.name });
     setEditorLoading(true);
+    setEditorError(null);
+    setEditorContent('');
     try {
       const content = await api.readFile(file.path);
       setEditorContent(content);
-    } catch (err) {
-      console.error('Ошибка чтения файла:', err);
-      setEditorContent('');
+    } catch (err: any) {
+      const msg = err?.message || 'Не удалось прочитать файл';
+      setEditorError(msg);
+      toast.error('Ошибка чтения файла', msg);
     } finally {
       setEditorLoading(false);
     }
   };
 
   const handleSaveFile = async () => {
-    if (!editingFile) return;
+    if (!editingFile || editorError || editorLoading) return;
     setSaving(true);
     try {
       const ok = await api.saveFile(editingFile.path, editorContent);
       if (ok) {
         setSaveSuccess(true);
+        toast.success('Файл сохранён', editingFile.path);
         setTimeout(() => setSaveSuccess(false), 2000);
+      } else {
+        toast.error('Ошибка сохранения', `Не удалось записать ${editingFile.path}`);
       }
-    } catch (err) {
-      console.error('Ошибка сохранения файла:', err);
+    } catch (err: any) {
+      toast.error('Ошибка сохранения', err?.message || 'Не удалось записать файл');
     } finally {
       setSaving(false);
     }
@@ -254,13 +262,13 @@ export const FilesPage: React.FC = () => {
   return (
     <div className="space-y-5">
       {/* Top Header & Breadcrumbs */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-white/10">
+      <div style={{ borderColor: 'var(--border-subtle)' }} className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b">
         <div>
-          <h2 className="text-xl font-bold text-white tracking-tight flex items-center gap-2">
-            <FolderOpen className="w-5 h-5 text-blue-400" />
+          <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight flex items-center gap-2">
+            <FolderOpen className="w-5 h-5 text-blue-500" />
             <span>Файловый менеджер сервера</span>
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[var(--text-muted)]">
             Просмотр директорий, редактирование конфигов и логов Minecraft сервера
           </p>
         </div>
@@ -287,7 +295,12 @@ export const FilesPage: React.FC = () => {
           <button
             onClick={() => loadFiles(currentPath)}
             disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 text-xs font-medium transition-all"
+            style={{
+              backgroundColor: 'var(--bg-subtle)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-[var(--bg-subtle-hover)] border text-xs font-medium transition-all"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Обновить</span>
@@ -298,7 +311,7 @@ export const FilesPage: React.FC = () => {
       {/* Поиск по файлам и тексту внутри файлов */}
       <form onSubmit={handleRunSearch} className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[240px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
@@ -307,7 +320,12 @@ export const FilesPage: React.FC = () => {
               if (!e.target.value.trim()) setSearchResults(null);
             }}
             placeholder="Поиск по названию файла или тексту внутри конфигов (например: online-mode, spawn-protection)..."
-            className="w-full pl-9 pr-8 py-2 rounded-lg bg-black/40 border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+            style={{
+              backgroundColor: 'var(--bg-input)',
+              borderColor: 'var(--border-medium)',
+              color: 'var(--text-primary)',
+            }}
+            className="w-full pl-9 pr-8 py-2 rounded-lg border text-xs placeholder:text-[var(--text-muted)] focus:outline-none focus:border-blue-500"
           />
           {searchQuery && (
             <button
@@ -316,7 +334,7 @@ export const FilesPage: React.FC = () => {
                 setSearchQuery('');
                 setSearchResults(null);
               }}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               title="Очистить поиск"
             >
               <X className="w-3.5 h-3.5" />
@@ -326,7 +344,12 @@ export const FilesPage: React.FC = () => {
         <select
           value={searchMode}
           onChange={(e) => setSearchMode(e.target.value as 'both' | 'name' | 'content')}
-          className="px-3 py-2 rounded-lg bg-black/40 border border-white/10 text-xs text-slate-200 focus:outline-none focus:border-blue-500"
+          style={{
+            backgroundColor: 'var(--bg-input)',
+            borderColor: 'var(--border-medium)',
+            color: 'var(--text-primary)',
+          }}
+          className="px-3 py-2 rounded-lg border text-xs focus:outline-none focus:border-blue-500"
         >
           <option value="both">Имя и текст</option>
           <option value="name">Только имена</option>
@@ -350,7 +373,7 @@ export const FilesPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setSearchResults(null)}
-              className="text-slate-400 hover:text-white text-xs"
+              className="text-[var(--text-muted)] hover:text-[var(--text-primary)] text-xs"
             >
               Закрыть результаты
             </button>
@@ -379,7 +402,7 @@ export const FilesPage: React.FC = () => {
                   className="px-4 py-2.5 hover:bg-white/5 cursor-pointer flex flex-col gap-0.5"
                 >
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-mono text-white truncate">{hit.path}</span>
+                    <span className="font-mono text-[var(--text-primary)] truncate">{hit.path}</span>
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-300 shrink-0">
                       {hit.matchType === 'name' ? 'Имя файла' : `Строка ${hit.lineNumber}`}
                     </span>
@@ -403,7 +426,7 @@ export const FilesPage: React.FC = () => {
             <RefreshCw className="w-4 h-4 animate-spin text-emerald-400 shrink-0" />
             <span className="truncate">
               Загрузка файлов ({uploadStatus.current} из {uploadStatus.total}):{' '}
-              <strong className="text-white font-mono">{uploadStatus.fileName}</strong>
+              <strong className="text-[var(--text-primary)] font-mono">{uploadStatus.fileName}</strong>
             </span>
           </div>
           <span className="font-mono text-emerald-400 text-[11px] shrink-0 font-medium ml-3">
@@ -421,11 +444,14 @@ export const FilesPage: React.FC = () => {
       )}
 
       {/* Breadcrumb Bar */}
-      <div className="flex items-center gap-1.5 p-2.5 rounded-xl bg-[#121417] border border-white/10 text-xs font-mono overflow-x-auto">
+      <div
+        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+        className="flex items-center gap-1.5 p-2.5 rounded-xl border text-xs font-mono overflow-x-auto"
+      >
         <button
           onClick={() => handleNavigateBreadcrumb(-1)}
-          className={`flex items-center gap-1.5 px-2 py-1 rounded hover:bg-white/10 transition-colors ${
-            breadcrumbs.length === 0 ? 'text-blue-400 font-semibold' : 'text-slate-400'
+          className={`flex items-center gap-1.5 px-2 py-1 rounded hover:bg-[var(--bg-subtle)] transition-colors ${
+            breadcrumbs.length === 0 ? 'text-blue-500 font-semibold' : 'text-[var(--text-muted)]'
           }`}
         >
           <Home className="w-3.5 h-3.5" />
@@ -434,11 +460,11 @@ export const FilesPage: React.FC = () => {
 
         {breadcrumbs.map((segment, idx) => (
           <React.Fragment key={idx}>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+            <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
             <button
               onClick={() => handleNavigateBreadcrumb(idx)}
-              className={`px-2 py-1 rounded hover:bg-white/10 transition-colors truncate max-w-[140px] ${
-                idx === breadcrumbs.length - 1 ? 'text-blue-400 font-semibold' : 'text-slate-400'
+              className={`px-2 py-1 rounded hover:bg-[var(--bg-subtle)] transition-colors truncate max-w-[140px] ${
+                idx === breadcrumbs.length - 1 ? 'text-blue-500 font-semibold' : 'text-[var(--text-muted)]'
               }`}
             >
               {segment}
@@ -453,23 +479,30 @@ export const FilesPage: React.FC = () => {
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className="relative bg-[#121417] border border-white/10 rounded-xl overflow-hidden divide-y divide-white/5 transition-all"
+        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+        className="relative border rounded-xl overflow-hidden divide-y divide-[var(--border-subtle)] transition-all"
       >
         {/* Swiss Clean UI Drag & Drop Overlay */}
         {isDragging && (
-          <div className="absolute inset-0 z-30 bg-[#0c0e12]/92 backdrop-blur-sm border-2 border-dashed border-emerald-400/80 rounded-xl flex flex-col items-center justify-center p-6 text-center select-none animate-in fade-in duration-150 pointer-events-none">
+          <div
+            style={{ backgroundColor: 'var(--bg-card)' }}
+            className="absolute inset-0 z-30 backdrop-blur-sm border-2 border-dashed border-emerald-400/80 rounded-xl flex flex-col items-center justify-center p-6 text-center select-none animate-in fade-in duration-150 pointer-events-none opacity-95"
+          >
             <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mb-3.5 shadow-lg shadow-emerald-500/10">
-              <Upload className="w-7 h-7 text-emerald-400 animate-bounce" />
+              <Upload className="w-7 h-7 text-emerald-500 animate-bounce" />
             </div>
-            <h3 className="text-sm font-bold text-white tracking-tight mb-1">
+            <h3 className="text-sm font-bold text-[var(--text-primary)] tracking-tight mb-1">
               Отпустите файлы для загрузки в эту папку
             </h3>
-            <p className="text-xs text-slate-400 font-mono mt-1">
-              Целевая папка: <span className="text-emerald-400 font-semibold">{currentPath ? `/${currentPath}` : '/ (root)'}</span>
+            <p className="text-xs text-[var(--text-muted)] font-mono mt-1">
+              Целевая папка: <span className="text-emerald-500 font-semibold">{currentPath ? `/${currentPath}` : '/ (root)'}</span>
             </p>
           </div>
         )}
-        <div className="grid grid-cols-12 px-4 py-2.5 bg-[#0e1013] text-[11px] font-semibold text-slate-400 uppercase tracking-wider select-none">
+        <div
+          style={{ backgroundColor: 'var(--bg-panel)', color: 'var(--text-muted)' }}
+          className="grid grid-cols-12 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider select-none"
+        >
           <div className="col-span-7 sm:col-span-6">Имя файла / Папки</div>
           <div className="col-span-3 sm:col-span-3 text-right">Размер</div>
           <div className="hidden sm:block sm:col-span-3 text-right">Изменён</div>
@@ -479,27 +512,27 @@ export const FilesPage: React.FC = () => {
           <div
             key={file.name}
             onClick={() => handleEntryClick(file)}
-            className="grid grid-cols-12 px-4 py-3 items-center hover:bg-white/5 transition-colors cursor-pointer group select-none text-xs"
+            className="grid grid-cols-12 px-4 py-3 items-center hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer group select-none text-xs"
           >
             <div className="col-span-7 sm:col-span-6 flex items-center gap-3 min-w-0 pr-2">
               <div className="shrink-0">{getFileIcon(file)}</div>
-              <span className="font-medium text-white group-hover:text-blue-300 transition-colors truncate">
+              <span className="font-medium text-[var(--text-primary)] group-hover:text-blue-500 transition-colors truncate">
                 {file.name}
               </span>
             </div>
 
-            <div className="col-span-3 sm:col-span-3 text-right text-slate-400 font-mono text-[11px] tabular-nums">
+            <div className="col-span-3 sm:col-span-3 text-right text-[var(--text-muted)] font-mono text-[11px] tabular-nums">
               {formatFileSize(file.sizeBytes)}
             </div>
 
-            <div className="hidden sm:block sm:col-span-3 text-right text-slate-500 font-mono text-[11px]">
+            <div className="hidden sm:block sm:col-span-3 text-right text-[var(--text-muted)] font-mono text-[11px]">
               {file.lastModified}
             </div>
           </div>
         ))}
 
         {files.length === 0 && !loading && (
-          <div className="p-12 text-center text-slate-500 space-y-2">
+          <div className="p-12 text-center text-[var(--text-muted)] space-y-2">
             <AlertCircle className="w-8 h-8 mx-auto opacity-40" />
             <p className="text-xs">Директория пуста</p>
           </div>
@@ -509,15 +542,24 @@ export const FilesPage: React.FC = () => {
       {/* Modal File Editor */}
       {editingFile && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
-          <div className="bg-[#121417] border border-white/15 rounded-2xl max-w-5xl w-full h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+          <div
+            style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-medium)' }}
+            className="border rounded-2xl max-w-5xl w-full h-[85vh] flex flex-col shadow-2xl overflow-hidden"
+          >
             {/* Editor Header */}
-            <div className="px-5 py-3.5 bg-[#161920] border-b border-white/10 flex items-center justify-between shrink-0">
+            <div
+              style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-subtle)' }}
+              className="px-5 py-3.5 border-b flex items-center justify-between shrink-0"
+            >
               <div className="flex items-center gap-2.5 min-w-0">
-                <Edit3 className="w-4 h-4 text-blue-400 shrink-0" />
-                <span className="font-mono text-xs font-bold text-white truncate">
+                <Edit3 className="w-4 h-4 text-blue-500 shrink-0" />
+                <span className="font-mono text-xs font-bold text-[var(--text-primary)] truncate">
                   {editingFile.path}
                 </span>
-                <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-white/5 text-slate-400 border border-white/10 hidden sm:inline-block">
+                <span
+                  style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                  className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded text-[var(--text-muted)] border hidden sm:inline-block"
+                >
                   UTF-8
                 </span>
               </div>
@@ -525,7 +567,7 @@ export const FilesPage: React.FC = () => {
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   onClick={handleSaveFile}
-                  disabled={saving}
+                  disabled={saving || editorLoading || Boolean(editorError)}
                   className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 active:bg-blue-700 disabled:opacity-50 text-white font-semibold text-xs transition-all shadow-md shadow-blue-500/20"
                 >
                   {saveSuccess ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
@@ -534,7 +576,7 @@ export const FilesPage: React.FC = () => {
 
                 <button
                   onClick={() => setEditingFile(null)}
-                  className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition-colors"
+                  className="p-1.5 rounded-lg hover:bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -542,15 +584,28 @@ export const FilesPage: React.FC = () => {
             </div>
 
             {/* Editor Body with Line Numbers */}
-            <div className="flex-1 flex overflow-hidden bg-[#090a0c] font-mono text-xs text-slate-200">
+            <div
+              style={{ backgroundColor: 'var(--bg-input)', color: 'var(--text-primary)' }}
+              className="flex-1 flex overflow-hidden font-mono text-xs"
+            >
               {editorLoading ? (
-                <div className="w-full h-full flex items-center justify-center text-slate-400 gap-2">
-                  <RefreshCw className="w-4 h-4 animate-spin text-blue-400" />
+                <div className="w-full h-full flex items-center justify-center text-[var(--text-muted)] gap-2">
+                  <RefreshCw className="w-4 h-4 animate-spin text-blue-500" />
                   <span>Загрузка содержимого файла...</span>
+                </div>
+              ) : editorError ? (
+                <div className="w-full h-full flex flex-col items-center justify-center text-rose-500 gap-2 p-6 text-center">
+                  <AlertCircle className="w-8 h-8" />
+                  <p className="text-sm font-semibold">Не удалось открыть файл</p>
+                  <p className="text-xs text-[var(--text-muted)]">{editorError}</p>
+                  <p className="text-[11px] text-[var(--text-muted)]">Сохранение заблокировано, чтобы не перезаписать файл пустым содержимым.</p>
                 </div>
               ) : (
                 <div className="flex-1 flex overflow-auto relative">
-                  <div className="py-3 px-3 select-none text-right bg-[#0d0f13] border-r border-white/5 text-slate-600 shrink-0 font-mono tabular-nums leading-6">
+                  <div
+                    style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+                    className="py-3 px-3 select-none text-right border-r shrink-0 font-mono tabular-nums leading-6"
+                  >
                     {editorLines.map((_, i) => (
                       <div key={i}>{i + 1}</div>
                     ))}
@@ -560,19 +615,23 @@ export const FilesPage: React.FC = () => {
                     value={editorContent}
                     onChange={(e) => setEditorContent(e.target.value)}
                     spellCheck={false}
-                    className="flex-1 bg-transparent p-3 outline-none resize-none font-mono text-xs text-slate-100 leading-6 whitespace-pre overflow-x-auto focus:ring-0"
+                    style={{ color: 'var(--text-primary)' }}
+                    className="flex-1 bg-transparent p-3 outline-none resize-none font-mono text-xs leading-6 whitespace-pre overflow-x-auto focus:ring-0"
                   />
                 </div>
               )}
             </div>
 
             {/* Editor Footer Status Bar */}
-            <div className="px-5 py-2 bg-[#0e1013] border-t border-white/5 flex items-center justify-between text-[11px] text-slate-400 font-mono">
+            <div
+              style={{ backgroundColor: 'var(--bg-panel)', borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+              className="px-5 py-2 border-t flex items-center justify-between text-[11px] font-mono"
+            >
               <div className="flex items-center gap-4">
                 <span>Строк: {editorLines.length}</span>
                 <span>Символов: {editorContent.length}</span>
               </div>
-              <span className="text-blue-400 font-medium">Конфигуратор CraftSphere Ready</span>
+              <span className="text-blue-500 font-medium">Конфигуратор CraftSphere Ready</span>
             </div>
           </div>
         </div>

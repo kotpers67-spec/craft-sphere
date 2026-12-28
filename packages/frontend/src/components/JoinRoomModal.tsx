@@ -11,16 +11,12 @@ import {
   DownloadCloud,
   CheckCircle2,
   Package,
-  Layers,
-  Sparkles,
-  ExternalLink,
   Network,
 } from 'lucide-react';
 import { useToast } from './Toast';
 import { copyToClipboard } from '../utils/clipboard';
-import { getApiBase } from '../services/api';
-import { extractRoomCode, isZeroTierNetworkId, parseInviteLink } from '../utils/links';
 import { api } from '../services/api';
+import { isZeroTierNetworkId, parseInviteLink } from '../utils/links';
 
 interface JoinRoomModalProps {
   isOpen: boolean;
@@ -32,7 +28,7 @@ interface JoinRoomModalProps {
 interface RoomModsManifest {
   hasClientMods: boolean;
   modsCount: number;
-  mods: Array<{ name: string; size: number }>;
+  mods: Array<{ name: string; size: number; downloadUrl?: string }>;
 }
 
 export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
@@ -59,14 +55,19 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
         })
         .then((res) => {
           if (res.success && res.serverAddress) {
+            const manifest: RoomModsManifest = res.modsManifest || {
+              hasClientMods: false,
+              modsCount: 0,
+              mods: [],
+            };
             setRoomResult({
               serverAddress: res.serverAddress,
               gameVersion: res.gameVersion || 'Любая',
               motd: res.motd || 'CraftSphere Server',
               software: res.software || 'purpur',
-              modsManifest: { hasClientMods: false, modsCount: 0, mods: [] },
+              modsManifest: manifest,
             });
-            setSyncedDone(true);
+            setSyncedDone(!manifest.hasClientMods);
           } else {
             toast.warning('Комната недоступна', res.message || 'Хост офлайн или код устарел.');
           }
@@ -155,7 +156,7 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
         net: parsed.net,
       });
       if (res.success && res.serverAddress) {
-        const manifest: RoomModsManifest = (res as any).modsManifest || {
+        const manifest: RoomModsManifest = res.modsManifest || {
           hasClientMods: false,
           modsCount: 0,
           mods: [],
@@ -205,9 +206,18 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
     setSyncProgress('Проверка локальных модов...');
 
     try {
-      const electronAPI = (window as any).craftSphere || (window as any).electronAPI;
+      const electronAPI = window.craftSphere || window.electronAPI;
+      if (!electronAPI || typeof electronAPI.syncModFile !== 'function') {
+        setSyncProgress('Автозагрузка модов доступна только в десктопном приложении CraftSphere.');
+        toast.warning(
+          'Недоступно в браузере',
+          'Откройте десктопную версию CraftSphere для автоматического скачивания модов в .minecraft/mods.'
+        );
+        return;
+      }
+
       let localMods: string[] = [];
-      if (electronAPI && typeof electronAPI.getLocalMods === 'function') {
+      if (typeof electronAPI.getLocalMods === 'function') {
         localMods = await electronAPI.getLocalMods();
       }
 
@@ -217,23 +227,34 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
         setSyncProgress('Все моды уже установлены!');
         setSyncedDone(true);
         toast.success('Моды уже на месте', 'Локальная папка совпадает с сервером.');
-        setSyncingMods(false);
         return;
       }
 
-      // Скачивание недостающих файлов
+      const failed: string[] = [];
       for (let i = 0; i < missingMods.length; i++) {
         const mod = missingMods[i];
         setSyncProgress(`Скачивание (${i + 1}/${missingMods.length}): ${mod.name}`);
-
-        const downloadUrl = `${getApiBase()}/server/mods/download/${encodeURIComponent(mod.name)}`;
-
-        if (electronAPI && typeof electronAPI.syncModFile === 'function') {
-          const ok = await electronAPI.syncModFile(mod.name, downloadUrl);
-          if (!ok) {
-            console.warn(`[Sync] Не удалось скачать ${mod.name} напрямую.`);
-          }
+        const candidateUrl = mod.downloadUrl && /^https:\/\//i.test(mod.downloadUrl)
+          ? mod.downloadUrl
+          : '';
+        if (!candidateUrl) {
+          failed.push(mod.name);
+          continue;
         }
+        const ok = await electronAPI.syncModFile(mod.name, candidateUrl);
+        if (!ok) {
+          failed.push(mod.name);
+        }
+      }
+
+      if (failed.length > 0) {
+        setSyncedDone(false);
+        setSyncProgress(`Не удалось скачать (${failed.length}/${missingMods.length}): ${failed.slice(0, 3).join(', ')}`);
+        toast.error(
+          'Ошибка синхронизации модов',
+          `Не удалось скачать: ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? '…' : ''}`
+        );
+        return;
       }
 
       setSyncedDone(true);
@@ -253,9 +274,13 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
 
     try {
       await copyAddress();
-      const electronAPI = (window as any).craftSphere || (window as any).electronAPI;
+      const electronAPI = window.craftSphere || window.electronAPI;
       if (electronAPI && typeof electronAPI.launchMinecraft === 'function') {
-        const res = await electronAPI.launchMinecraft();
+        const customPath = localStorage.getItem('craftsphere_tlauncher_path') || undefined;
+        const res = await electronAPI.launchMinecraft({
+          customPath,
+          serverAddress: roomResult.serverAddress,
+        });
         if (res.success) {
           toast.success('🎮 Minecraft запущен!', 'IP скопирован в буфер. Вставьте его в игре.');
         } else {
@@ -271,34 +296,44 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
     }
   };
 
-  if (!isOpen) return null;
-
   const manifest = roomResult?.modsManifest;
   const hasClientMods = manifest?.hasClientMods || false;
   const modsCount = manifest?.modsCount || 0;
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+      {isOpen && (
+      <motion.div
+        key="join-room-backdrop"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+      >
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 10 }}
-          className="w-full max-w-lg bg-[#0e1116] border border-white/10 rounded-2xl p-6 shadow-2xl space-y-5"
+          style={{
+            backgroundColor: 'var(--bg-card)',
+            borderColor: 'var(--border-medium)',
+            color: 'var(--text-primary)',
+          }}
+          className="w-full max-w-lg border rounded-2xl p-6 shadow-2xl space-y-5"
         >
-          <div className="flex items-center justify-between pb-3 border-b border-white/10">
+          <div style={{ borderColor: 'var(--border-subtle)' }} className="flex items-center justify-between pb-3 border-b">
             <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
+              <div className="p-2 rounded-xl bg-blue-500/10 text-blue-500 border border-blue-500/20">
                 <LogIn className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-bold text-white text-base">Подключение к комнате друга</h3>
-                <p className="text-xs text-slate-400">Введите код комнаты (например, MINE-7491)</p>
+                <h3 className="font-bold text-[var(--text-primary)] text-base">Подключение к комнате друга</h3>
+                <p className="text-xs text-[var(--text-muted)]">Введите код комнаты (например, MINE-7491)</p>
               </div>
             </div>
             <button
               onClick={onClose}
-              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+              className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -306,23 +341,33 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
 
           <form onSubmit={handleConnect} className="space-y-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-300">Код комнаты или ссылка-приглашение</label>
+              <label className="text-xs font-semibold text-[var(--text-secondary)]">Код комнаты или ссылка-приглашение</label>
               <div className="flex items-center gap-2">
                 <input
                   type="text"
                   value={code}
                   onChange={(e) => setCode(e.target.value.toUpperCase())}
-                  placeholder="1ZEPE3"
-                  className="flex-1 bg-[#151921] border border-white/10 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm font-mono text-white placeholder-slate-500 focus:outline-none uppercase tracking-wider"
+                  placeholder="A1B2C3"
+                  style={{
+                    backgroundColor: 'var(--bg-input)',
+                    borderColor: 'var(--border-medium)',
+                    color: 'var(--text-primary)',
+                  }}
+                  className="flex-1 border focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm font-mono placeholder:text-[var(--text-muted)] focus:outline-none uppercase tracking-wider"
                   autoFocus
                 />
                 <button
                   type="button"
                   onClick={handlePaste}
-                  className="px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium border border-white/10 flex items-center gap-1.5 transition-colors"
+                  style={{
+                    backgroundColor: 'var(--bg-panel)',
+                    borderColor: 'var(--border-medium)',
+                    color: 'var(--text-secondary)',
+                  }}
+                  className="px-3.5 py-2.5 rounded-xl hover:bg-[var(--bg-subtle-hover)] text-xs font-medium border flex items-center gap-1.5 transition-colors"
                   title="Вставить из буфера"
                 >
-                  <Clipboard className="w-4 h-4 text-blue-400" />
+                  <Clipboard className="w-4 h-4 text-blue-500" />
                   <span>Вставить</span>
                 </button>
               </div>
@@ -348,13 +393,16 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
           </form>
 
           {roomResult && (
-            <div className="p-4 rounded-xl bg-[#141a24] border border-blue-500/30 space-y-3.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-white flex items-center gap-2">
-                  <Server className="w-4 h-4 text-emerald-400" />
-                  Хост в сети! ({roomResult.motd})
+            <div
+              style={{ backgroundColor: 'var(--bg-panel)' }}
+              className="p-4 rounded-xl border border-blue-500/30 space-y-3.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-2 min-w-0 truncate">
+                  <Server className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <span className="truncate">Хост в сети! ({roomResult.motd})</span>
                 </span>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-blue-500/20 text-blue-300">
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-blue-500/20 text-blue-500 shrink-0">
                   Версия {roomResult.gameVersion}
                 </span>
               </div>
@@ -362,11 +410,11 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
               {/* ZeroTier L2 Notification */}
               {roomResult.software === 'zerotier' && (
                 <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 space-y-1.5">
-                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
-                    <Network className="w-4 h-4 text-emerald-400" />
+                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-500">
+                    <Network className="w-4 h-4" />
                     <span>L2 Broadcast активен (UDP 224.0.2.0:4445)</span>
                   </div>
-                  <p className="text-[11px] text-slate-300 leading-relaxed">
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
                     Сервер появится в списке <b>«Мир для сети (Open to LAN)»</b> автоматически. Прямой ввод IP не требуется!
                   </p>
                 </div>
@@ -374,30 +422,33 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
 
               {/* IP Box */}
               <div className="space-y-1">
-                <span className="text-[11px] text-slate-400">Адрес сервера для входа:</span>
-                <div className="flex items-center justify-between gap-2 bg-[#090b0e] p-2.5 rounded-lg border border-white/10 font-mono text-xs text-white">
-                  <span className="truncate select-all text-blue-400 font-bold">{roomResult.serverAddress}</span>
+                <span className="text-[11px] text-[var(--text-muted)]">Адрес сервера для входа:</span>
+                <div
+                  style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-medium)' }}
+                  className="flex items-center justify-between gap-2 p-2.5 rounded-lg border font-mono text-xs text-[var(--text-primary)]"
+                >
+                  <span className="truncate select-all text-blue-500 font-bold">{roomResult.serverAddress}</span>
                   <button
                     onClick={copyAddress}
-                    className="p-1.5 rounded-md hover:bg-white/10 text-slate-300 hover:text-white transition-colors shrink-0"
+                    className="p-1.5 rounded-md hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors shrink-0"
                     title="Скопировать IP"
                   >
-                    {copiedIp ? <Check className="w-4 h-4 text-emerald-400" /> : <Clipboard className="w-4 h-4" />}
+                    {copiedIp ? <Check className="w-4 h-4 text-emerald-500" /> : <Clipboard className="w-4 h-4" />}
                   </button>
                 </div>
               </div>
 
               {/* Модуль умной синхронизации модов */}
-              <div className="pt-2 border-t border-white/10 space-y-2">
+              <div style={{ borderColor: 'var(--border-subtle)' }} className="pt-2 border-t space-y-2">
                 {!hasClientMods ? (
                   /* Случай 1: Серверные плагины/моды - клиенту ничего не нужно */
                   <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-start gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                     <div className="text-xs space-y-0.5">
-                      <div className="font-semibold text-emerald-300">
+                      <div className="font-semibold text-emerald-500">
                         Сервер без модов на клиенте (Vanilla-совместим)
                       </div>
-                      <div className="text-slate-300 text-[11px]">
+                      <div className="text-[var(--text-secondary)] text-[11px]">
                         Вам <b>не нужно ничего скачивать</b>! Заходите с чистого обычного Minecraft.
                       </div>
                     </div>
@@ -406,23 +457,26 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
                   /* Случай 2: На сервере есть моды - автоматическая загрузка */
                   <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 space-y-2">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
-                        <Package className="w-4 h-4 text-amber-400" />
+                      <div className="flex items-center gap-2 text-xs font-semibold text-amber-500">
+                        <Package className="w-4 h-4" />
                         <span>На сервере {modsCount} модов</span>
                       </div>
                       {syncedDone && (
-                        <span className="text-[11px] text-emerald-400 font-medium flex items-center gap-1">
+                        <span className="text-[11px] text-emerald-500 font-medium flex items-center gap-1">
                           <Check className="w-3.5 h-3.5" /> Готово
                         </span>
                       )}
                     </div>
 
-                    <div className="text-[11px] text-slate-300">
+                    <div className="text-[11px] text-[var(--text-secondary)]">
                       Программа может автоматически скачать недостающие моды в вашу папку <code>.minecraft/mods</code>.
                     </div>
 
                     {syncProgress && (
-                      <div className="text-[11px] font-mono text-amber-200 bg-black/40 px-2 py-1 rounded">
+                      <div
+                        style={{ backgroundColor: 'var(--bg-card)' }}
+                        className="text-[11px] font-mono text-[var(--text-primary)] px-2 py-1 rounded border border-amber-500/20"
+                      >
                         {syncProgress}
                       </div>
                     )}
@@ -464,7 +518,8 @@ export const JoinRoomModal: React.FC<JoinRoomModalProps> = ({
             </div>
           )}
         </motion.div>
-      </div>
+      </motion.div>
+      )}
     </AnimatePresence>
   );
 };

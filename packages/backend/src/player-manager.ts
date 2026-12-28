@@ -349,8 +349,9 @@ export class PlayerManager {
       .slice(0, 256);
 
     const addedToList = await this.addPlayer('banned', cleanName);
-    this.serverManager.sendCommand(`ban ${cleanName} ${cleanReason}`);
-    this.serverManager.sendCommand(`kick ${cleanName} ${cleanReason}`);
+    if (this.serverManager.getStatus() === 'online') {
+      this.serverManager.sendCommand(`kick ${cleanName} ${cleanReason}`);
+    }
 
     return addedToList;
   }

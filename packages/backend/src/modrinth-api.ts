@@ -4,10 +4,10 @@ import type { ModItem } from '@craft-sphere/shared';
 import { POPULAR_PROJECTS } from './modrinth-catalog.js';
 import { HangarService } from './hangar-api.js';
 import { sanitizeFileName } from './security-validator.js';
-import { ResilientDownloader } from './resilient-downloader.js';
+import { ResilientDownloader, type DownloadProgressInfo } from './resilient-downloader.js';
 
 const MODRINTH_API_URL = 'https://api.modrinth.com/v2';
-const USER_AGENT = 'CraftSphere/1.0.0 (contact@craftsphere.local)';
+const USER_AGENT = 'CraftSphere/1.5.0 (contact@craftsphere.local)';
 
 export class ModrinthService {
   private serverDir: string;
@@ -104,21 +104,7 @@ export class ModrinthService {
     }
 
     if (source === 'curseforge') {
-      const res = await this.fetchModrinthSearch(
-        query,
-        projectType,
-        limit,
-        offset,
-        sort,
-        loader,
-        category,
-        gameVersion,
-        checkInstalled
-      );
-      return {
-        hits: res.hits.map((h) => ({ ...h, source: 'curseforge' as const })),
-        total_hits: res.total_hits,
-      };
+      return { hits: [], total_hits: 0 };
     }
 
     // Default: source === 'modrinth' or other
@@ -234,8 +220,8 @@ export class ModrinthService {
               bodyMarkdown: localMatch?.bodyMarkdown,
               iconUrl: hit.icon_url || localMatch?.iconUrl,
               gallery: gallery.length > 0 ? gallery : (localMatch?.gallery && localMatch.gallery.length > 0 ? localMatch.gallery : (hit.icon_url ? [{ url: hit.icon_url, featured: true }] : [])),
-              downloads: hit.downloads || localMatch?.downloads || 100000,
-              follows: hit.follows || localMatch?.follows || 1000,
+              downloads: Number(hit.downloads || 0),
+              follows: Number(hit.follows || 0),
               ratingScore: localMatch?.ratingScore || rating,
               author: hit.author || localMatch?.author || 'Community',
               categories: Array.from(new Set([...(hit.categories || []), ...(localMatch?.categories || [])])),
@@ -263,84 +249,6 @@ export class ModrinthService {
     };
   }
 
-  private searchLocalCatalog(
-    query: string,
-    projectType: 'all' | 'mod' | 'plugin',
-    limit: number,
-    offset: number,
-    sort: 'popular' | 'downloads' | 'rating' | 'newest',
-    loader?: string,
-    category?: string,
-    checkInstalled?: (slug: string, pType: 'mod' | 'plugin' | 'modpack') => boolean
-  ): { hits: ModItem[]; total_hits: number } {
-    let list = POPULAR_PROJECTS.map((item) => {
-      const isInst = checkInstalled ? checkInstalled(item.slug, item.projectType) : item.installed;
-      return {
-        ...item,
-        installed: isInst,
-      };
-    });
-
-    // 1. Filter by projectType
-    if (projectType && projectType !== 'all') {
-      list = list.filter((m) => m.projectType === projectType);
-    }
-
-    // 2. Filter by loader
-    if (loader && loader !== 'all') {
-      if (loader === 'paper') {
-        list = list.filter((m) => m.categories.some((c) => ['paper', 'spigot', 'purpur'].includes(c)));
-      } else if (loader === 'fabric') {
-        list = list.filter((m) => m.categories.includes('fabric'));
-      } else if (loader === 'forge') {
-        list = list.filter((m) => m.categories.some((c) => ['forge', 'neoforge'].includes(c)));
-      } else {
-        list = list.filter((m) => m.categories.includes(loader));
-      }
-    }
-
-    // 3. Filter by category
-    if (category && category !== 'all') {
-      list = list.filter((m) => m.categories.includes(category));
-    }
-
-    // 4. Filter by query
-    if (query && query.trim()) {
-      const q = query.trim().toLowerCase();
-      list = list.filter((m) => {
-        return (
-          m.title.toLowerCase().includes(q) ||
-          m.description.toLowerCase().includes(q) ||
-          m.slug.toLowerCase().includes(q) ||
-          m.author.toLowerCase().includes(q) ||
-          m.categories.some((c) => c.toLowerCase().includes(q))
-        );
-      });
-    }
-
-    // 5. Sort
-    list.sort((a, b) => {
-      if (sort === 'downloads') {
-        return b.downloads - a.downloads;
-      }
-      if (sort === 'rating') {
-        return (b.ratingScore || 0) - (a.ratingScore || 0);
-      }
-      if (sort === 'newest') {
-        return b.id.localeCompare(a.id);
-      }
-      // 'popular'
-      const popA = (a.follows || 0) * 100 + a.downloads / 1000;
-      const popB = (b.follows || 0) * 100 + b.downloads / 1000;
-      return popB - popA;
-    });
-
-    const total_hits = list.length;
-    const hits = list.slice(offset, offset + limit);
-
-    return { hits, total_hits };
-  }
-
   public async getProjectDetails(projectId: string): Promise<any> {
     if (projectId.startsWith('hangar-')) {
       const hangarDetail = await this.hangarService.getProjectDetails(projectId);
@@ -352,7 +260,7 @@ export class ModrinthService {
     );
 
     try {
-      const url = `${MODRINTH_API_URL}/project/${projectId}`;
+      const url = `${MODRINTH_API_URL}/project/${encodeURIComponent(projectId)}`;
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 8000);
       const res = await fetch(url, {
@@ -417,14 +325,15 @@ export class ModrinthService {
   public async install(
     projectId: string,
     projectType: 'mod' | 'plugin',
-    source?: string
+    source?: string,
+    onProgress?: (info: DownloadProgressInfo) => void
   ): Promise<{ success: boolean; message: string; fileName?: string }> {
     if (projectId.startsWith('hangar-') || source === 'hangar') {
-      return this.hangarService.install(projectId);
+      return this.hangarService.install(projectId, onProgress);
     }
 
     try {
-      const versionsUrl = `${MODRINTH_API_URL}/project/${projectId}/version`;
+      const versionsUrl = `${MODRINTH_API_URL}/project/${encodeURIComponent(projectId)}/version`;
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 8000);
       const res = await fetch(versionsUrl, {
@@ -459,6 +368,7 @@ export class ModrinthService {
               expectedSha512: sha512,
               timeoutMs: 45000,
               userAgent: USER_AGENT,
+              onProgress,
             });
 
             if (dlResult.success && dlResult.fileName) {
@@ -501,7 +411,9 @@ export class ModrinthService {
 
       const files = fs.readdirSync(targetDir).filter((f) => f.endsWith('.jar'));
       const idClean = identifier.trim().toLowerCase();
-      const idBase = idClean.replace(/^hangar-/, '').replace(/\.jar$/i, '');
+      const idBase = idClean
+        .replace(/^(hangar|spigot|cf|polymart|github|ru)-/, '')
+        .replace(/\.jar(\.disabled)?$/i, '');
 
       // 1. Точное совпадение имени файла (с расширением .jar или без)
       let fileToDelete = files.find((f) => {
@@ -509,11 +421,11 @@ export class ModrinthService {
         return fLower === idClean || fLower === `${idBase}.jar` || fLower.replace(/\.jar$/i, '') === idBase;
       });
 
-      // 2. Точное совпадение по slug в начале имени файла: <slug>-<version>.jar или <slug>_<version>.jar
-      if (!fileToDelete) {
+      // 2. Совпадение по точному имени файла без суффикса версии (только если idBase достаточно длинный)
+      if (!fileToDelete && idBase.length >= 4 && files.filter((f) => f.toLowerCase().replace(/\.jar$/i, '').startsWith(`${idBase}-`) || f.toLowerCase().replace(/\.jar$/i, '').startsWith(`${idBase}_`)).length === 1) {
         fileToDelete = files.find((f) => {
           const fBase = f.toLowerCase().replace(/\.jar$/i, '');
-          return fBase.startsWith(`${idBase}-`) || fBase.startsWith(`${idBase}_`) || fBase === idBase;
+          return fBase.startsWith(`${idBase}-`) || fBase.startsWith(`${idBase}_`);
         });
       }
 
@@ -526,23 +438,6 @@ export class ModrinthService {
     } catch (err: any) {
       return { success: false, message: `Ошибка удаления: ${err.message}` };
     }
-  }
-
-  public getInstalledList(projectType: 'mod' | 'plugin'): Array<{ name: string; sizeBytes: number }> {
-    const folderName = projectType === 'plugin' ? 'plugins' : 'mods';
-    const targetDir = path.join(this.serverDir, folderName);
-    if (!fs.existsSync(targetDir)) return [];
-
-    return fs
-      .readdirSync(targetDir)
-      .filter((file) => file.endsWith('.jar'))
-      .map((fileName) => {
-        const stats = fs.statSync(path.join(targetDir, fileName));
-        return {
-          name: fileName,
-          sizeBytes: stats.size,
-        };
-      });
   }
 
   private getInstalledFileNames(projectType: 'mod' | 'plugin'): Map<string, boolean> {

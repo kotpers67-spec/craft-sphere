@@ -1,11 +1,13 @@
 //! Модуль обнаружения установленных сред Java и генерации оптимизированных JVM-флагов Aikar's Flags.
 //! Поддерживает Windows (реестр, PATH, стандартные директории) и кроссплатформенное сканирование.
 
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::env;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -13,7 +15,8 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct JavaVersion {
     pub major: u32,
     pub minor: u32,
@@ -28,7 +31,8 @@ impl fmt::Display for JavaVersion {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct JavaEnvironment {
     pub path: PathBuf,
     pub version: JavaVersion,
@@ -114,14 +118,39 @@ impl JavaDetector {
         }
 
         let mut cmd = Command::new(path);
-        cmd.arg("-version");
+        cmd.arg("-version")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
 
         #[cfg(windows)]
         cmd.creation_flags(CREATE_NO_WINDOW);
 
-        let output = cmd
-            .output()
+        let mut child = cmd
+            .spawn()
             .map_err(|e| format!("Не удалось выполнить '{}': {}", path.display(), e))?;
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) => {
+                    if Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(format!("Таймаут выполнения '{} -version'", path.display()));
+                    }
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Err(e) => {
+                    let _ = child.kill();
+                    return Err(format!("Ошибка ожидания '{}': {}", path.display(), e));
+                }
+            }
+        }
+
+        let output = child
+            .wait_with_output()
+            .map_err(|e| format!("Не удалось прочитать вывод '{}': {}", path.display(), e))?;
 
         let stderr_str = String::from_utf8_lossy(&output.stderr);
         let stdout_str = String::from_utf8_lossy(&output.stdout);
@@ -343,49 +372,48 @@ impl JavaDetector {
 
     #[cfg(windows)]
     fn scan_windows_registry() -> Vec<PathBuf> {
+        use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY};
+        use winreg::RegKey;
+
         let mut found = Vec::new();
 
-        let registry_keys = [
-            r"HKLM\SOFTWARE\JavaSoft\Java Runtime Environment",
-            r"HKLM\SOFTWARE\JavaSoft\JDK",
-            r"HKLM\SOFTWARE\JavaSoft\Java Development Kit",
-            r"HKLM\SOFTWARE\WOW6432Node\JavaSoft\Java Runtime Environment",
-            r"HKLM\SOFTWARE\WOW6432Node\JavaSoft\JDK",
-            r"HKLM\SOFTWARE\WOW6432Node\JavaSoft\Java Development Kit",
-            r"HKLM\SOFTWARE\Eclipse Adoptium\JDK",
-            r"HKLM\SOFTWARE\Eclipse Adoptium\JRE",
-            r"HKLM\SOFTWARE\BellSoft\Liberica JDK",
-            r"HKLM\SOFTWARE\Azul Systems\Zulu",
+        let subkeys = [
+            r"SOFTWARE\JavaSoft\Java Runtime Environment",
+            r"SOFTWARE\JavaSoft\JDK",
+            r"SOFTWARE\JavaSoft\Java Development Kit",
+            r"SOFTWARE\Eclipse Adoptium\JDK",
+            r"SOFTWARE\Eclipse Adoptium\JRE",
+            r"SOFTWARE\BellSoft\Liberica JDK",
+            r"SOFTWARE\Azul Systems\Zulu",
         ];
 
-        for key in &registry_keys {
-            let mut cmd = Command::new("reg");
-            cmd.args(["query", key, "/s"]);
-            cmd.creation_flags(CREATE_NO_WINDOW);
-
-            if let Ok(output) = cmd.output() {
-                if output.status.success() {
-                    let text = String::from_utf8_lossy(&output.stdout);
-                    for line in text.lines() {
-                        let trimmed = line.trim();
-                        if let Some((left, right)) = trimmed
-                            .split_once("REG_EXPAND_SZ")
-                            .or_else(|| trimmed.split_once("REG_SZ"))
-                        {
-                            let param_name = left.trim().to_lowercase();
-                            let path_val = right.trim();
-                            if (param_name == "javahome"
-                                || param_name == "path"
-                                || param_name == "installationpath")
-                                && !path_val.is_empty()
-                            {
-                                let dir = PathBuf::from(path_val.trim_matches('"'));
-                                if let Some(exe) = Self::resolve_java_binary(&dir) {
-                                    found.push(exe);
-                                }
-                            }
+        fn walk_key(key: &RegKey, depth: u8, found: &mut Vec<PathBuf>) {
+            if depth > 4 {
+                return;
+            }
+            for param in ["JavaHome", "Path", "InstallationPath"] {
+                if let Ok(val) = key.get_value::<String, _>(param) {
+                    let trimmed = val.trim().trim_matches('"');
+                    if !trimmed.is_empty() {
+                        let dir = PathBuf::from(trimmed);
+                        if let Some(exe) = JavaDetector::resolve_java_binary(&dir) {
+                            found.push(exe);
                         }
                     }
+                }
+            }
+            for sub_name in key.enum_keys().flatten() {
+                if let Ok(sub_key) = key.open_subkey_with_flags(&sub_name, KEY_READ) {
+                    walk_key(&sub_key, depth + 1, found);
+                }
+            }
+        }
+
+        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+        for subkey in &subkeys {
+            for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+                if let Ok(root_key) = hklm.open_subkey_with_flags(subkey, KEY_READ | view) {
+                    walk_key(&root_key, 0, &mut found);
                 }
             }
         }

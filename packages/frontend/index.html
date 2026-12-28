@@ -2,15 +2,48 @@
 <html lang="ru" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CraftSphere — Управление Сервером Minecraft</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Neucha&family=Onest:wght@400;500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
-  </head>
+    <title>CraftSphere v1.5.0 — Управление серверами Minecraft</title>
+    <meta name="description" content="CraftSphere — десктопная панель управления серверами Minecraft, модами, плагинами, мирами, резервными копиями, ботами и игрой с друзьями." />
+    <!-- Configure only a trusted HTTPS telemetry endpoint; leave blank to disable. -->
+  <meta name="hdb-telemetry-endpoint" content="">
+  <meta name="hdb-telemetry-origin" content="">
+  <style id="hdb-telemetry-native-style">
+.hdb-diag{--hdb-font:"Inter","Geist",system-ui,sans-serif;--hdb-title-font:"Inter","Geist",system-ui,sans-serif;--hdb-surface:var(--bg-card,#111114);--hdb-button:var(--bg-panel,#141418);--hdb-hover:var(--bg-card-hover,#18181b);--hdb-text:var(--text-primary,#fff);--hdb-muted:var(--text-secondary,rgba(255,255,255,.70));--hdb-border:var(--border-medium,#424249);--hdb-accent:var(--accent,#10b981);--hdb-shadow:0 12px 28px rgba(0,0,0,.26);--hdb-radius:12px;--hdb-button-radius:6px;--hdb-padding:16px;--hdb-title-size:17px;--hdb-title-weight:700;--hdb-title-track:-.015em;--hdb-summary-weight:700;--hdb-text-size:12px;--hdb-notice-width:420px;--hdb-button-weight:600;}
+.hdb-diag,.hdb-diag *{box-sizing:border-box}
+.hdb-diag{font-family:var(--hdb-font);color:var(--hdb-text);font-size:var(--hdb-text-size);line-height:1.5;text-align:left;overflow-wrap:anywhere;white-space:normal;min-width:0}
+.hdb-diag-notice{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));width:min(var(--hdb-notice-width),calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:auto;z-index:10000;padding:var(--hdb-padding);background:var(--hdb-surface);border:1px solid var(--hdb-border);border-radius:var(--hdb-radius);box-shadow:var(--hdb-shadow)}
+.hdb-diag-title{display:block;font-family:var(--hdb-title-font);font-weight:var(--hdb-title-weight);font-size:var(--hdb-title-size);letter-spacing:var(--hdb-title-track);line-height:1.2;color:var(--hdb-text);margin:0 0 10px;overflow-wrap:anywhere}
+.hdb-diag-copy{margin:8px 0 12px;color:var(--hdb-muted);white-space:normal;overflow-wrap:anywhere}
+.hdb-diag-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;width:100%;min-width:0}
+.hdb-diag-action{appearance:none;display:flex;align-items:center;justify-content:center;flex:1 1 132px;min-width:0;min-height:44px;padding:8px 12px;border:1px solid var(--hdb-border);border-radius:var(--hdb-button-radius);background:var(--hdb-button);color:var(--hdb-text);font-family:var(--hdb-font);font-weight:var(--hdb-button-weight);font-size:13px;line-height:1.4;cursor:pointer;text-align:center;white-space:normal;overflow-wrap:anywhere}
+.hdb-diag-action:hover{background:var(--hdb-hover);border-color:var(--hdb-accent)}
+.hdb-diag-action:focus-visible,.hdb-diag-summary:focus-visible,.hdb-diag-check:focus-visible + .hdb-diag-switch-ui{outline:2px solid var(--hdb-accent);outline-offset:3px}
+.hdb-diag-status{color:var(--hdb-muted);margin:6px 0 0;font-size:12px;white-space:normal}
+.hdb-diag-status:empty{display:none}
+.hdb-diag-prefs{max-width:100%;min-width:0;margin:12px 0;padding:12px 14px;border:1px solid var(--hdb-border);border-radius:var(--hdb-radius);background:var(--hdb-surface);color:var(--hdb-text)}
+.hdb-diag-summary{cursor:pointer;font-weight:var(--hdb-summary-weight);font-size:13px;white-space:normal;color:var(--hdb-text);overflow-wrap:anywhere}
+.hdb-diag{--hdb-switch-w:44px;--hdb-switch-h:24px;--hdb-switch-thumb:20px;--hdb-switch-inset:1px;--hdb-switch-travel:20px;--hdb-switch-off:#52525b;--hdb-switch-on:var(--accent,#10b981);--hdb-switch-thumb-off:#fff;--hdb-switch-thumb-on:#fff;--hdb-switch-track-shadow:none;--hdb-switch-thumb-shadow:0 1px 2px rgba(0,0,0,.22);--hdb-switch-active-shadow:none;}
+.hdb-diag-choice{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;cursor:pointer;white-space:normal;color:var(--hdb-text);line-height:1.5}
+.hdb-diag-choice-copy{min-width:0;flex:1;overflow-wrap:anywhere}
+.hdb-diag-switch{display:inline-block;position:relative;flex:none;width:var(--hdb-switch-w);height:var(--hdb-switch-h)}
+.hdb-diag-check{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.hdb-diag-switch-ui{position:absolute;inset:0;pointer-events:none;border:1px solid var(--hdb-border);border-radius:9999px;background:var(--hdb-switch-off);box-shadow:var(--hdb-switch-track-shadow);transition:background-color .2s ease,border-color .2s ease,box-shadow .2s ease}
+.hdb-diag-switch-ui::after{content:"";position:absolute;left:var(--hdb-switch-inset);top:50%;width:var(--hdb-switch-thumb);height:var(--hdb-switch-thumb);border-radius:9999px;background:var(--hdb-switch-thumb-off);box-shadow:var(--hdb-switch-thumb-shadow);transform:translate(0,-50%);transition:transform .2s cubic-bezier(.16,1,.3,1),background-color .2s ease}
+.hdb-diag-check:checked + .hdb-diag-switch-ui{background:var(--hdb-switch-on);border-color:var(--hdb-switch-on);box-shadow:var(--hdb-switch-active-shadow)}
+.hdb-diag-check:checked + .hdb-diag-switch-ui::after{transform:translate(var(--hdb-switch-travel),-50%);background:var(--hdb-switch-thumb-on)}
+.hdb-diag-check:disabled + .hdb-diag-switch-ui{opacity:.55}
+.hdb-diag-choice:has(.hdb-diag-check:disabled),.hdb-diag-check:disabled{cursor:not-allowed}
+@media(prefers-reduced-motion:reduce){.hdb-diag-switch-ui,.hdb-diag-switch-ui::after{transition:none}}
+.hdb-diag-note{margin:8px 0 0;color:var(--hdb-muted);white-space:normal;overflow-wrap:anywhere}
+@media(max-width:480px){.hdb-diag-notice{left:12px;right:12px;width:auto;max-width:none;padding:14px}.hdb-diag-action{flex:1 1 132px}}
+.hdb-diag-title{border-bottom:1px solid var(--border-subtle,var(--hdb-border));padding-bottom:8px} .hdb-diag-prefs{background:var(--bg-panel,var(--hdb-surface));padding:12px;border-radius:8px;margin:10px 0} .hdb-diag-summary{font-size:12px}
+  </style>
+</head>
   <body class="antialiased selection:bg-blue-500/30 selection:text-blue-200">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-  </body>
+    <script id="hdb-telemetry-client" data-project="craft-sphere" data-version="1.5.0" src="./hdb-telemetry.js" defer></script>
+</body>
 </html>

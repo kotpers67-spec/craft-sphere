@@ -5,11 +5,11 @@ import '@xterm/xterm/css/xterm.css';
 import {
   Send,
   Trash2,
-  Download,
   Terminal as TerminalIcon,
   Sparkles,
 } from 'lucide-react';
-import { api, getApiBase } from '../services/api';
+import { api, buildAuthenticatedWsUrl } from '../services/api';
+import { useToast } from '../components/Toast';
 import type { ServerStatus } from '@craft-sphere/shared';
 
 interface ConsolePageProps {
@@ -17,6 +17,9 @@ interface ConsolePageProps {
 }
 
 export const ConsolePage: React.FC<ConsolePageProps> = ({ status }) => {
+  const toast = useToast();
+  const statusRef = useRef<ServerStatus>(status);
+  statusRef.current = status;
   const terminalRef = useRef<HTMLDivElement>(null);
   const xtermInstance = useRef<XTerm | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -71,7 +74,7 @@ export const ConsolePage: React.FC<ConsolePageProps> = ({ status }) => {
     fitAddonRef.current = fitAddon;
 
     term.writeln('\x1b[1;32m[CraftSphere Console]\x1b[0m');
-    if (status === 'online') {
+    if (statusRef.current === 'online') {
       term.writeln('\x1b[90mПодключено к потоку вывода сервера...\x1b[0m\r\n');
     } else {
       term.writeln('\x1b[33m[CraftSphere] Сервер в режиме офлайн. Нажмите «Запустить» в шапке.\x1b[0m\r\n');
@@ -87,15 +90,18 @@ export const ConsolePage: React.FC<ConsolePageProps> = ({ status }) => {
 
     let ws: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectAttempt = 0;
     let isDisposed = false;
 
-    const connectLogsWs = () => {
+    const connectLogsWs = async () => {
       if (isDisposed) return;
-      const wsBase = getApiBase().startsWith('http')
-        ? getApiBase().replace(/^http/, 'ws').replace(/\/api$/, '')
-        : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
       try {
-        ws = new WebSocket(`${wsBase}/ws`);
+        const wsUrl = await buildAuthenticatedWsUrl('/ws');
+        if (isDisposed) return;
+        ws = new WebSocket(wsUrl);
+        ws.onopen = () => {
+          reconnectAttempt = 0;
+        };
         ws.onmessage = (event) => {
           try {
             const payload = JSON.parse(event.data);
@@ -106,7 +112,9 @@ export const ConsolePage: React.FC<ConsolePageProps> = ({ status }) => {
         };
         ws.onclose = () => {
           if (!isDisposed) {
-            reconnectTimer = setTimeout(connectLogsWs, 3000);
+            const delay = Math.min(15000, 1000 * Math.pow(2, reconnectAttempt));
+            reconnectAttempt += 1;
+            reconnectTimer = setTimeout(connectLogsWs, delay);
           }
         };
         ws.onerror = () => {
@@ -114,7 +122,13 @@ export const ConsolePage: React.FC<ConsolePageProps> = ({ status }) => {
             ws?.close();
           } catch {}
         };
-      } catch {}
+      } catch {
+        if (!isDisposed) {
+          const delay = Math.min(15000, 1000 * Math.pow(2, reconnectAttempt));
+          reconnectAttempt += 1;
+          reconnectTimer = setTimeout(connectLogsWs, delay);
+        }
+      }
     };
 
     connectLogsWs();
@@ -145,7 +159,15 @@ export const ConsolePage: React.FC<ConsolePageProps> = ({ status }) => {
     setCommand('');
 
     try {
-      await api.sendCommand(cmd);
+      const res = await api.sendCommand(cmd);
+      if (!res?.success) {
+        if (xtermInstance.current) {
+          xtermInstance.current.writeln('\x1b[31m[Ошибка] Команда не доставлена (сервер офлайн или отказано в доступе).\x1b[0m');
+        }
+        toast.error('Команда не выполнена', 'Убедитесь, что сервер запущен.');
+      }
+    } catch {
+      toast.error('Ошибка отправки', 'Не удалось передать команду серверу.');
     } finally {
       setIsSending(false);
     }
@@ -165,17 +187,20 @@ export const ConsolePage: React.FC<ConsolePageProps> = ({ status }) => {
   return (
     <div className="h-[calc(100vh-8rem)] flex flex-col space-y-3">
       {/* Console Top Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#121417] border border-white/10 rounded-xl px-4 py-3 shrink-0">
+      <div
+        style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-subtle)' }}
+        className="flex flex-wrap items-center justify-between gap-3 border rounded-xl px-4 py-3 shrink-0"
+      >
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20">
+          <div className="p-2 rounded-lg bg-blue-500/10 text-blue-500 border border-blue-500/20">
             <TerminalIcon className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+            <h2 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
               Консоль сервера Minecraft
-              <span className="text-[10px] font-normal text-slate-400 font-mono">/server/stdin</span>
+              <span className="text-[10px] font-normal text-[var(--text-muted)] font-mono">/server/stdin</span>
             </h2>
-            <p className="text-xs text-slate-400">Интерактивный ввод команд и чтение потока логов в реальном времени</p>
+            <p className="text-xs text-[var(--text-muted)]">Интерактивный ввод команд и чтение потока логов в реальном времени</p>
           </div>
         </div>
 
@@ -184,29 +209,39 @@ export const ConsolePage: React.FC<ConsolePageProps> = ({ status }) => {
           <button
             onClick={handleClear}
             title="Очистить экран консоли"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium border border-white/10 transition-colors"
+            style={{
+              backgroundColor: 'var(--bg-subtle)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-[var(--bg-subtle-hover)] text-xs font-medium border transition-colors"
           >
-            <Trash2 className="w-3.5 h-3.5 text-slate-400" />
+            <Trash2 className="w-3.5 h-3.5" />
             <span>Очистить</span>
           </button>
         </div>
       </div>
 
       {/* Terminal Container */}
-      <div className="flex-1 bg-[#090a0c] border border-white/10 rounded-xl p-3 overflow-hidden shadow-inner relative">
+      <div className="dark-surface flex-1 bg-[#090a0c] border border-[var(--border-medium)] rounded-xl p-3 overflow-hidden shadow-inner relative">
         <div ref={terminalRef} className="w-full h-full" />
       </div>
 
       {/* Quick Suggestion Chips */}
       <div className="flex flex-wrap items-center gap-2 shrink-0">
-        <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1">
-          <Sparkles className="w-3 h-3 text-blue-400" /> Быстрые команды:
+        <span className="text-[11px] font-semibold text-[var(--text-muted)] flex items-center gap-1">
+          <Sparkles className="w-3 h-3 text-blue-500" /> Быстрые команды:
         </span>
         {['help', 'whitelist on', 'time set day', 'weather clear', 'save-all', 'tps'].map((cmd) => (
           <button
             key={cmd}
             onClick={() => handleQuickCommand(cmd)}
-            className="px-2.5 py-1 rounded-md bg-[#16191f] hover:bg-[#20252e] border border-white/10 text-slate-300 hover:text-white font-mono text-[11px] transition-all"
+            style={{
+              backgroundColor: 'var(--bg-panel)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+            className="px-2.5 py-1 rounded-md hover:bg-[var(--bg-card-hover)] border hover:text-[var(--text-primary)] font-mono text-[11px] transition-all"
           >
             {cmd}
           </button>
@@ -216,7 +251,7 @@ export const ConsolePage: React.FC<ConsolePageProps> = ({ status }) => {
       {/* Input Command Bar */}
       <form onSubmit={handleSendCommand} className="flex items-center gap-2 shrink-0">
         <div className="relative flex-1">
-          <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-blue-400 font-bold text-sm select-none">
+          <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-blue-500 font-bold text-sm select-none">
             &gt;
           </span>
           <input
@@ -242,7 +277,12 @@ export const ConsolePage: React.FC<ConsolePageProps> = ({ status }) => {
               }
             }}
             placeholder="Введите команду сервера (например: op Notch, gamemode creative, tp...)"
-            className="w-full bg-[#121417] border border-white/10 focus:border-blue-500 rounded-xl pl-8 pr-4 py-3 text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500/50 transition-all"
+            style={{
+              backgroundColor: 'var(--bg-input)',
+              borderColor: 'var(--border-medium)',
+              color: 'var(--text-primary)',
+            }}
+            className="w-full border focus:border-blue-500 rounded-xl pl-8 pr-4 py-3 text-sm font-mono placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-1 focus:ring-blue-500/50 transition-all"
           />
         </div>
 

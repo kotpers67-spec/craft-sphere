@@ -2,8 +2,8 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 static RE_MC_VERSION: Lazy<Regex> =
@@ -227,25 +227,13 @@ impl ServerScanner {
         Ok(Some(parsed))
     }
 
-    /// Парсит содержимое файла server.properties.
+    /// Парсит содержимое файла server.properties через основной парсер `properties::JavaProperties`
+    /// (поддержка \uXXXX, суррогатных пар и многострочных значений).
     pub fn parse_properties_file<P: AsRef<Path>>(path: P) -> io::Result<ServerProperties> {
-        let file = File::open(path)?;
-        let reader = BufReader::new(file);
-        let mut raw = HashMap::new();
-
-        for line_res in reader.lines() {
-            let line = line_res?;
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with('!') {
-                continue;
-            }
-
-            if let Some(idx) = trimmed.find('=') {
-                let key = trimmed[..idx].trim().to_string();
-                let value = trimmed[idx + 1..].trim().to_string();
-                raw.insert(key, value);
-            }
-        }
+        let content = fs::read_to_string(path)?;
+        let parsed = crate::properties::JavaProperties::parse(&content)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+        let raw = parsed.to_map();
 
         let motd = raw.get("motd").cloned().unwrap_or_else(|| "A Minecraft Server".to_string());
         let server_port = raw
@@ -660,23 +648,32 @@ impl ServerScanner {
         Ok(mods)
     }
 
-    /// Подсчитывает суммарный размер файлов директории в байтах.
+    /// Подсчитывает суммарный размер файлов директории в байтах (не следует за symlink/junction).
     pub fn calculate_directory_size<P: AsRef<Path>>(path: P) -> io::Result<u64> {
         let mut total_size = 0;
-        let mut stack = vec![path.as_ref().to_path_buf()];
+        let root = path.as_ref();
+        let Ok(root_meta) = fs::symlink_metadata(root) else {
+            return Ok(0);
+        };
+        if root_meta.file_type().is_symlink() {
+            return Ok(0);
+        }
+        if root_meta.is_file() {
+            return Ok(root_meta.len());
+        }
 
+        let mut stack = vec![root.to_path_buf()];
         while let Some(current) = stack.pop() {
-            if current.is_file() {
-                total_size += current.metadata().map(|m| m.len()).unwrap_or(0);
-            } else if current.is_dir() {
-                if let Ok(entries) = fs::read_dir(&current) {
-                    for entry in entries.flatten() {
-                        let child_path = entry.path();
-                        if child_path.is_dir() {
-                            stack.push(child_path);
-                        } else if child_path.is_file() {
-                            total_size += entry.metadata().map(|m| m.len()).unwrap_or(0);
-                        }
+            if let Ok(entries) = fs::read_dir(&current) {
+                for entry in entries.flatten() {
+                    let Ok(ft) = entry.file_type() else { continue };
+                    if ft.is_symlink() {
+                        continue;
+                    }
+                    if ft.is_dir() {
+                        stack.push(entry.path());
+                    } else if ft.is_file() {
+                        total_size += entry.metadata().map(|m| m.len()).unwrap_or(0);
                     }
                 }
             }

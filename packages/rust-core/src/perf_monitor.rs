@@ -11,8 +11,10 @@
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// Стандартный целевой тикрейт Minecraft (тиков в секунду)
 pub const TARGET_TPS: f64 = 20.0;
@@ -314,16 +316,19 @@ mod win32 {
     use std::ffi::c_void;
 
     pub type HANDLE = *mut c_void;
+    #[allow(clippy::upper_case_acronyms)]
     pub type BOOL = i32;
+    #[allow(clippy::upper_case_acronyms)]
     pub type DWORD = u32;
+    #[allow(non_camel_case_types)]
     pub type SIZE_T = usize;
 
     pub const FALSE: BOOL = 0;
     pub const PROCESS_QUERY_INFORMATION: DWORD = 0x0400;
     pub const PROCESS_QUERY_LIMITED_INFORMATION: DWORD = 0x1000;
-    pub const PROCESS_VM_READ: DWORD = 0x0010;
 
     #[repr(C)]
+    #[allow(non_snake_case)]
     #[derive(Debug, Copy, Clone, Default)]
     pub struct FILETIME {
         pub dwLowDateTime: DWORD,
@@ -368,22 +373,6 @@ mod win32 {
         }
     }
 
-    #[repr(C)]
-    #[derive(Debug, Copy, Clone, Default)]
-    pub struct SYSTEM_INFO {
-        pub w_processor_architecture: u16,
-        pub w_reserved: u16,
-        pub dw_page_size: DWORD,
-        pub lp_minimum_application_address: *mut c_void,
-        pub lp_maximum_application_address: *mut c_void,
-        pub dw_active_processor_mask: usize,
-        pub dw_number_of_processors: DWORD,
-        pub dw_processor_type: DWORD,
-        pub dw_allocation_granularity: DWORD,
-        pub w_processor_level: u16,
-        pub w_processor_revision: u16,
-    }
-
     #[link(name = "kernel32")]
     extern "system" {
         pub fn OpenProcess(dwDesiredAccess: DWORD, bInheritHandle: BOOL, dwProcessId: DWORD) -> HANDLE;
@@ -395,8 +384,12 @@ mod win32 {
             lpKernelTime: *mut FILETIME,
             lpUserTime: *mut FILETIME,
         ) -> BOOL;
+        pub fn GetSystemTimes(
+            lpIdleTime: *mut FILETIME,
+            lpKernelTime: *mut FILETIME,
+            lpUserTime: *mut FILETIME,
+        ) -> BOOL;
         pub fn GetSystemTimeAsFileTime(lpSystemTimeAsFileTime: *mut FILETIME);
-        pub fn GetSystemInfo(lpSystemInfo: *mut SYSTEM_INFO);
     }
 
     #[link(name = "psapi")]
@@ -408,12 +401,106 @@ mod win32 {
         ) -> BOOL;
     }
 
+    #[derive(Debug, Clone, Copy)]
+    struct CpuSample {
+        proc_ticks: u64,
+        sys_ticks: u64,
+        sampled_at: Instant,
+        last_percent: f64,
+    }
+
+    static CPU_SAMPLES: Lazy<Mutex<HashMap<u32, CpuSample>>> =
+        Lazy::new(|| Mutex::new(HashMap::new()));
+
+    fn read_times(handle: HANDLE) -> Option<(u64, u64, u64)> {
+        let mut creation = FILETIME::default();
+        let mut exit = FILETIME::default();
+        let mut kernel = FILETIME::default();
+        let mut user = FILETIME::default();
+
+        let times_ok = unsafe {
+            GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user)
+        };
+        if times_ok == FALSE {
+            return None;
+        }
+
+        let mut sys_idle = FILETIME::default();
+        let mut sys_kernel = FILETIME::default();
+        let mut sys_user = FILETIME::default();
+
+        let sys_ok = unsafe {
+            GetSystemTimes(&mut sys_idle, &mut sys_kernel, &mut sys_user)
+        };
+        if sys_ok == FALSE {
+            return None;
+        }
+
+        let proc_ticks = kernel.as_u64().saturating_add(user.as_u64());
+        // В Win32 GetSystemTimes kernel уже включает idle, поэтому total = kernel + user
+        let sys_ticks = sys_kernel.as_u64().saturating_add(sys_user.as_u64());
+        Some((creation.as_u64(), proc_ticks, sys_ticks))
+    }
+
+    fn compute_cpu_percent(pid: u32, handle: HANDLE, proc_ticks: u64, sys_ticks: u64) -> f64 {
+        let now = Instant::now();
+        let prev = {
+            if let Ok(mut guard) = CPU_SAMPLES.lock() {
+                if guard.len() > 256 {
+                    guard.retain(|_, s| now.duration_since(s.sampled_at) < Duration::from_secs(120));
+                }
+                guard.get(&pid).copied()
+            } else {
+                None
+            }
+        };
+
+        let (prev_proc, prev_sys, fallback_percent, curr_proc, curr_sys) = match prev {
+            Some(s) if sys_ticks > s.sys_ticks && now.duration_since(s.sampled_at) < Duration::from_secs(60) => {
+                (s.proc_ticks, s.sys_ticks, s.last_percent, proc_ticks, sys_ticks)
+            }
+            _ => {
+                // Первый замер для данного PID: делаем короткое окно 80 мс,
+                // чтобы сразу вернуть реальную дельту CPU% вместо 0.0.
+                std::thread::sleep(Duration::from_millis(80));
+                if let Some((_, p2, s2)) = read_times(handle) {
+                    (proc_ticks, sys_ticks, 0.0, p2, s2)
+                } else {
+                    return 0.0;
+                }
+            }
+        };
+
+        let delta_proc = curr_proc.saturating_sub(prev_proc);
+        let delta_sys = curr_sys.saturating_sub(prev_sys);
+
+        let percent = if delta_sys > 0 {
+            let raw = (delta_proc as f64 / delta_sys as f64) * 100.0;
+            ((raw.clamp(0.0, 100.0)) * 100.0).round() / 100.0
+        } else {
+            fallback_percent
+        };
+
+        if let Ok(mut guard) = CPU_SAMPLES.lock() {
+            guard.insert(
+                pid,
+                CpuSample {
+                    proc_ticks: curr_proc,
+                    sys_ticks: curr_sys,
+                    sampled_at: Instant::now(),
+                    last_percent: percent,
+                },
+            );
+        }
+
+        percent
+    }
+
     pub fn get_process_metrics(pid: u32) -> Result<ProcessMetrics, PerfMonitorError> {
-        let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ;
-        let mut handle = unsafe { OpenProcess(access, FALSE, pid) };
+        let mut handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) };
 
         if handle.is_null() {
-            handle = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid) };
+            handle = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, pid) };
         }
 
         if handle.is_null() {
@@ -445,27 +532,19 @@ mod win32 {
             ));
         }
 
-        let mut creation = FILETIME::default();
-        let mut exit = FILETIME::default();
-        let mut kernel = FILETIME::default();
-        let mut user = FILETIME::default();
-
-        let times_success = unsafe {
-            GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user)
-        };
-
-        let uptime_seconds = if times_success != FALSE {
-            let mut now = FILETIME::default();
-            unsafe { GetSystemTimeAsFileTime(&mut now) };
-            let creation_u64 = creation.as_u64();
-            let now_u64 = now.as_u64();
-            if now_u64 > creation_u64 {
+        let (uptime_seconds, cpu_percent) = if let Some((creation_u64, proc_ticks, sys_ticks)) = read_times(handle) {
+            let mut now_ft = FILETIME::default();
+            unsafe { GetSystemTimeAsFileTime(&mut now_ft) };
+            let now_u64 = now_ft.as_u64();
+            let uptime = if now_u64 > creation_u64 {
                 (now_u64 - creation_u64) / 10_000_000
             } else {
                 0
-            }
+            };
+            let cpu = compute_cpu_percent(pid, handle, proc_ticks, sys_ticks);
+            (uptime, cpu)
         } else {
-            0
+            (0, 0.0)
         };
 
         let working_set = pmc.working_set_size as u64;
@@ -479,7 +558,7 @@ mod win32 {
 
         Ok(ProcessMetrics {
             pid,
-            cpu_percent: 0.0,
+            cpu_percent,
             memory_bytes: working_set,
             memory_mb: to_mb(working_set),
             peak_memory_bytes: peak_working_set,
@@ -492,21 +571,149 @@ mod win32 {
 }
 
 #[cfg(windows)]
-pub use win32::*;
+pub use win32::get_process_metrics;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub fn get_process_metrics(pid: u32) -> Result<ProcessMetrics, PerfMonitorError> {
+    use std::fs;
+
+    #[derive(Debug, Clone, Copy)]
+    struct ProcSample {
+        proc_ticks: u64,
+        sys_ticks: u64,
+        sampled_at: Instant,
+        last_percent: f64,
+    }
+
+    static LINUX_CPU_SAMPLES: Lazy<Mutex<HashMap<u32, ProcSample>>> =
+        Lazy::new(|| Mutex::new(HashMap::new()));
+
+    fn read_proc_ticks(pid: u32) -> Result<(u64, u64, u64), PerfMonitorError> {
+        let stat_path = format!("/proc/{pid}/stat");
+        let stat_content = fs::read_to_string(&stat_path)
+            .map_err(|_| PerfMonitorError::ProcessNotFound(pid))?;
+        // Поле comm может содержать пробелы в скобках, ищем последнюю ')'
+        let rparen = stat_content
+            .rfind(')')
+            .ok_or_else(|| PerfMonitorError::SystemApiError("Некорректный формат /proc/<pid>/stat".to_string()))?;
+        let fields: Vec<&str> = stat_content[rparen + 1..].split_whitespace().collect();
+        if fields.len() < 20 {
+            return Err(PerfMonitorError::SystemApiError("Недостаточно полей в /proc/<pid>/stat".to_string()));
+        }
+        // После ')': state(0), ppid(1), ..., utime(11), stime(12), ..., starttime(19)
+        let utime = fields[11].parse::<u64>().unwrap_or(0);
+        let stime = fields[12].parse::<u64>().unwrap_or(0);
+        let start_ticks = fields[19].parse::<u64>().unwrap_or(0);
+
+        let sys_stat = fs::read_to_string("/proc/stat")
+            .map_err(|e| PerfMonitorError::SystemApiError(format!("Ошибка чтения /proc/stat: {e}")))?;
+        let sys_ticks: u64 = sys_stat
+            .lines()
+            .next()
+            .unwrap_or("")
+            .split_whitespace()
+            .skip(1)
+            .filter_map(|v| v.parse::<u64>().ok())
+            .sum();
+
+        Ok((utime.saturating_add(stime), sys_ticks, start_ticks))
+    }
+
+    let (proc_ticks, sys_ticks, start_ticks) = read_proc_ticks(pid)?;
+
+    let status_content = fs::read_to_string(format!("/proc/{pid}/status"))
+        .map_err(|_| PerfMonitorError::ProcessNotFound(pid))?;
+
+    let mut rss_kb: u64 = 0;
+    let mut hwm_kb: u64 = 0;
+    let mut data_kb: u64 = 0;
+    for line in status_content.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(key) = parts.next() else { continue };
+        let Some(val) = parts.next().and_then(|v| v.parse::<u64>().ok()) else { continue };
+        match key {
+            "VmRSS:" => rss_kb = val,
+            "VmHWM:" => hwm_kb = val,
+            "VmData:" => data_kb = val,
+            _ => {}
+        }
+    }
+
+    let memory_bytes = rss_kb.saturating_mul(1024);
+    let peak_memory_bytes = hwm_kb.max(rss_kb).saturating_mul(1024);
+    let private_bytes = data_kb.saturating_mul(1024);
+
+    let sys_uptime_secs = fs::read_to_string("/proc/uptime")
+        .ok()
+        .and_then(|s| s.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()))
+        .unwrap_or(0.0);
+    // Стандартный USER_HZ в Linux — 100 тиков/сек
+    let clk_tck = 100.0;
+    let uptime_seconds = (sys_uptime_secs - (start_ticks as f64 / clk_tck)).max(0.0) as u64;
+
+    let now = Instant::now();
+    let prev = LINUX_CPU_SAMPLES
+        .lock()
+        .ok()
+        .and_then(|m| m.get(&pid).copied());
+
+    let (p0, s0, p1, s1, fallback) = match prev {
+        Some(s) if sys_ticks > s.sys_ticks && now.duration_since(s.sampled_at) < Duration::from_secs(60) => {
+            (s.proc_ticks, s.sys_ticks, proc_ticks, sys_ticks, s.last_percent)
+        }
+        _ => {
+            std::thread::sleep(Duration::from_millis(80));
+            match read_proc_ticks(pid) {
+                Ok((p2, s2, _)) => (proc_ticks, sys_ticks, p2, s2, 0.0),
+                Err(_) => (proc_ticks, sys_ticks, proc_ticks, sys_ticks, 0.0),
+            }
+        }
+    };
+
+    let delta_proc = p1.saturating_sub(p0);
+    let delta_sys = s1.saturating_sub(s0);
+    let cpu_percent = if delta_sys > 0 {
+        let raw = (delta_proc as f64 / delta_sys as f64) * 100.0;
+        ((raw.clamp(0.0, 100.0)) * 100.0).round() / 100.0
+    } else {
+        fallback
+    };
+
+    if let Ok(mut guard) = LINUX_CPU_SAMPLES.lock() {
+        guard.insert(
+            pid,
+            ProcSample {
+                proc_ticks: p1,
+                sys_ticks: s1,
+                sampled_at: Instant::now(),
+                last_percent: cpu_percent,
+            },
+        );
+    }
+
+    let to_mb = |bytes: u64| -> f64 {
+        let mb = (bytes as f64) / (1024.0 * 1024.0);
+        (mb * 100.0).round() / 100.0
+    };
+
     Ok(ProcessMetrics {
         pid,
-        cpu_percent: 0.0,
-        memory_bytes: 1024 * 1024 * 512,
-        memory_mb: 512.0,
-        peak_memory_bytes: 1024 * 1024 * 512,
-        peak_memory_mb: 512.0,
-        private_bytes: 1024 * 1024 * 512,
-        private_mb: 512.0,
-        uptime_seconds: 60,
+        cpu_percent,
+        memory_bytes,
+        memory_mb: to_mb(memory_bytes),
+        peak_memory_bytes,
+        peak_memory_mb: to_mb(peak_memory_bytes),
+        private_bytes,
+        private_mb: to_mb(private_bytes),
+        uptime_seconds,
     })
+}
+
+#[cfg(all(not(windows), not(target_os = "linux")))]
+pub fn get_process_metrics(_pid: u32) -> Result<ProcessMetrics, PerfMonitorError> {
+    Err(PerfMonitorError::SystemApiError(
+        "Опрос метрик процесса не поддерживается на данной ОС".to_string(),
+    ))
 }
 
 #[cfg(test)]

@@ -215,9 +215,13 @@ export const QuickSetupWizard: React.FC<QuickSetupWizardProps> = ({
         throw new Error('Не удалось установить выбранное ядро сервера.');
       }
 
-      // 2. Сохранение server.properties (порт и память)
+      // 2. Сохранение памяти в конфиг сервера (backend) и server.properties (порт)
       setApplyStage(`Сохранение параметров порта (${port}) и памяти (${ramMb} МБ)...`);
-      localStorage.setItem('craftsphere_ram_mb', String(ramMb));
+      const memRes = await api.setServerMemory(Number(ramMb) || 4096);
+      if (!memRes.success) {
+        throw new Error(memRes.message || 'Не удалось сохранить объём оперативной памяти (RAM) на сервере.');
+      }
+      localStorage.setItem('craftsphere_ram_mb', String(memRes.maxMemoryMb || ramMb));
       await api.saveProperties({
         'server-port': Number(port) || 25565,
         'online-mode': false,

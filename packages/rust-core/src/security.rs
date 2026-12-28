@@ -135,6 +135,8 @@ fn is_unc_path(path: &Path, path_str: &str) -> bool {
         if let Component::Prefix(p) = component {
             match p.kind() {
                 Prefix::UNC(..) | Prefix::VerbatimUNC(..) => return true,
+                // Обычный verbatim-диск (\\?\C:\...) НЕ является UNC-путём
+                Prefix::VerbatimDisk(..) | Prefix::Disk(..) => return false,
                 _ => {}
             }
         }
@@ -142,10 +144,19 @@ fn is_unc_path(path: &Path, path_str: &str) -> bool {
 
     // Текстовая проверка начала пути
     let trimmed = path_str.trim_start();
-    trimmed.starts_with(r"\\")
-        || trimmed.starts_with("//")
-        || trimmed.starts_with(r"\??\UNC")
-        || trimmed.starts_with(r"\\?\UNC")
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with(r"\\?\unc\") || lower.starts_with(r"\??\unc\") {
+        return true;
+    }
+    if lower.starts_with(r"\\?\") {
+        // Не UNC, если сразу после \\?\ идёт буква диска (например \\?\C:\)
+        let bytes = trimmed.as_bytes();
+        if bytes.len() >= 6 && bytes[4].is_ascii_alphabetic() && bytes[5] == b':' {
+            return false;
+        }
+        return true;
+    }
+    trimmed.starts_with(r"\\") || trimmed.starts_with("//")
 }
 
 /// Проверяет, что путь не ведет в системные каталоги Windows
@@ -280,11 +291,70 @@ pub fn validate_path_within_base(base_dir: &Path, target_path: &Path) -> Result<
     Ok(normalized_target)
 }
 
-/// Валидация абсолютного пути импорта сервера с защитой от Path Traversal и системных каталогов
+/// Снимает Windows verbatim префикс `\\?\` для обычных путей дисков (`\\?\C:\...`),
+/// но НЕ снимает `\\?\UNC\...` (чтобы сетевые пути оставались распознаваемыми и блокировались).
+fn strip_verbatim_disk_prefix(path: &Path) -> PathBuf {
+    let mut components = path.components();
+    if let Some(Component::Prefix(prefix)) = components.next() {
+        if let Prefix::VerbatimDisk(drive) = prefix.kind() {
+            let mut clean = PathBuf::from(format!("{}:", drive as char));
+            for c in components {
+                clean.push(c.as_os_str());
+            }
+            return clean;
+        }
+    }
+    path.to_path_buf()
+}
+
+/// Валидация абсолютного пути импорта сервера с защитой от Path Traversal,
+/// symlink/junction-обходов и системных каталогов Windows.
 pub fn validate_server_import_path(target_path: &str) -> Result<String, SecurityError> {
-    let path = Path::new(target_path);
+    let trimmed = target_path.trim();
+    if trimmed.is_empty() {
+        return Err(SecurityError::InvalidPath("Путь не может быть пустым".to_string()));
+    }
+
+    let path = Path::new(trimmed);
+    if !path.is_absolute() {
+        return Err(SecurityError::InvalidPath(format!(
+            "Путь импорта должен быть абсолютным: '{trimmed}'"
+        )));
+    }
+
     let normalized = normalize_and_validate_path(path)?;
-    Ok(normalized.to_string_lossy().to_string())
+
+    if !normalized.exists() {
+        return Err(SecurityError::InvalidPath(format!(
+            "Указанная директория не существует: '{}'",
+            normalized.display()
+        )));
+    }
+
+    if !normalized.is_dir() {
+        return Err(SecurityError::InvalidPath(format!(
+            "Указанный путь не является директорией: '{}'",
+            normalized.display()
+        )));
+    }
+
+    let canonical_raw = std::fs::canonicalize(&normalized).map_err(|e| {
+        SecurityError::InvalidPath(format!(
+            "Не удалось канонизировать путь '{}': {e}",
+            normalized.display()
+        ))
+    })?;
+
+    // Блокируем symlink/junction, ведущие на UNC-шару
+    let canonical_raw_str = canonical_raw.to_string_lossy();
+    if is_unc_path(&canonical_raw, &canonical_raw_str) {
+        return Err(SecurityError::UncPathForbidden(canonical_raw_str.to_string()));
+    }
+
+    let canonical_clean = strip_verbatim_disk_prefix(&canonical_raw);
+    let canonical_validated = normalize_and_validate_path(&canonical_clean)?;
+
+    Ok(canonical_validated.to_string_lossy().to_string())
 }
 
 /// Санитизирует и валидирует имя JAR-файла
@@ -302,7 +372,7 @@ pub fn validate_jar_filename(filename: &str) -> Result<&str, SecurityError> {
         return Err(SecurityError::InvalidJarName("Имя файла не может быть пустым".to_string()));
     }
 
-    if trimmed.len() > 255 {
+    if trimmed.chars().count() > 255 {
         return Err(SecurityError::InvalidJarName("Имя файла превышает лимит в 255 символов".to_string()));
     }
 
@@ -380,6 +450,26 @@ pub fn sanitize_jar_filename(filename: &str) -> Result<String, SecurityError> {
     if !safe.to_ascii_lowercase().ends_with(".jar") {
         safe.push_str(".jar");
     }
+
+    // Очистка зарезервированных DOS-имён и усечение до 255 символов (UTF-8 safe)
+    let stem_len = safe.len() - 4;
+    let mut stem = safe[..stem_len].to_string();
+    let stem_upper = stem.to_ascii_uppercase();
+    let is_reserved = RESERVED_DOS_NAMES
+        .iter()
+        .any(|reserved| stem_upper == *reserved || stem_upper.starts_with(&format!("{reserved}.")));
+    if is_reserved {
+        stem.insert(0, '_');
+    }
+    if stem.chars().count() > 251 {
+        stem = stem.chars().take(251).collect();
+        stem = stem.trim_end_matches(|c| c == ' ' || c == '.').to_string();
+    }
+    if stem.is_empty() {
+        return Err(SecurityError::InvalidJarName("Имя файла не может быть пустым".to_string()));
+    }
+    safe = format!("{stem}.jar");
+
     validate_jar_filename(&safe)?;
     Ok(safe)
 }
@@ -645,5 +735,38 @@ mod tests {
             validate_command_args(unsafe_args),
             Err(SecurityError::CommandInjectionDetected(_))
         ));
+    }
+
+    #[test]
+    fn test_validate_server_import_path_strict() {
+        // Относительный путь должен отклоняться
+        assert!(matches!(
+            validate_server_import_path("servers/survival"),
+            Err(SecurityError::InvalidPath(_))
+        ));
+        // Несуществующий абсолютный путь должен отклоняться
+        assert!(matches!(
+            validate_server_import_path(r"G:\definitely_nonexistent_craftsphere_dir_12345"),
+            Err(SecurityError::InvalidPath(_))
+        ));
+        // Реальная директория должна проходить и возвращать канонический путь
+        let tmp = std::env::temp_dir().join(format!("cs_sec_test_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp);
+        let validated = validate_server_import_path(tmp.to_str().unwrap());
+        let file_path = tmp.join("test.txt");
+        std::fs::write(&file_path, "x").unwrap();
+        let file_res = validate_server_import_path(file_path.to_str().unwrap());
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(validated.is_ok());
+        assert!(matches!(file_res, Err(SecurityError::InvalidPath(_))));
+    }
+
+    #[test]
+    fn test_sanitize_jar_handles_reserved_and_long_names() {
+        assert_eq!(sanitize_jar_filename("CON.jar").unwrap(), "_CON.jar");
+        let long_name = format!("{}.jar", "a".repeat(300));
+        let sanitized = sanitize_jar_filename(&long_name).unwrap();
+        assert!(sanitized.chars().count() <= 255);
+        assert!(sanitized.ends_with(".jar"));
     }
 }

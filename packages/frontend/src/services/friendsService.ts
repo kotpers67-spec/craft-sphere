@@ -25,8 +25,13 @@ function generateSecureToken(prefix: string): string {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
       return `${prefix}_${crypto.randomUUID().replace(/-/g, '')}`;
     }
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      return `${prefix}_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+    }
   } catch {}
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  return `${prefix}_${Date.now().toString(36)}`;
 }
 
 export interface RegisterRoomPayload {
@@ -81,9 +86,13 @@ export class FriendsService {
 
   private generateDefaultTag(): string {
     const chars = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+    const bytes = new Uint8Array(4);
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(bytes);
+    }
     let suffix = '';
     for (let i = 0; i < 4; i++) {
-      suffix += chars.charAt(Math.floor(Math.random() * chars.length));
+      suffix += chars.charAt(bytes[i] % chars.length);
     }
     const tag = `PLAYER#${suffix}`;
     localStorage.setItem(STORAGE_KEY_USER_TAG, tag);
@@ -354,6 +363,14 @@ export class FriendsService {
     this.checkInterval = setInterval(() => {
       this.checkFriendsStatuses();
     }, 30000);
+  }
+
+  public dispose() {
+    if (this.checkInterval) {
+      clearInterval(this.checkInterval);
+      this.checkInterval = null;
+    }
+    this.listeners = [];
   }
 }
 

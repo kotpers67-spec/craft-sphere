@@ -53,6 +53,7 @@ export class TunnelManager {
   private currentZeroTierNetworkId: string | null = null;
   private cachedZeroTierToken: string | null = null;
   private activeUpnpGateway: { controlUrl: string; serviceType: string } | null = null;
+  private activeUpnpMappedPort: number | null = null;
   private selectedVpnIp: string | null = null;
   private startGeneration = 0;
   private readonly playitExecutableOverride?: string | null;
@@ -606,7 +607,11 @@ export class TunnelManager {
 
     if (config.vpnIp !== undefined) {
       const cleanVpnIp = config.vpnIp.trim();
-      this.selectedVpnIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(cleanVpnIp) ? cleanVpnIp : null;
+      const octets = cleanVpnIp.split('.');
+      const validIpv4 =
+        octets.length === 4 &&
+        octets.every((o) => /^\d{1,3}$/.test(o) && Number(o) >= 0 && Number(o) <= 255);
+      this.selectedVpnIp = validIpv4 ? cleanVpnIp : null;
     }
 
     if (config.roomCode && this.validateRoomCode(config.roomCode)) {
@@ -653,8 +658,10 @@ export class TunnelManager {
 
     if (this.status.type === 'upnp' && this.activeUpnpGateway) {
       const gw = this.activeUpnpGateway;
+      const mappedPort = this.activeUpnpMappedPort ?? this.serverPort;
       this.activeUpnpGateway = null;
-      this.upnpUnmapper(this.serverPort, gw).catch(() => {});
+      this.activeUpnpMappedPort = null;
+      this.upnpUnmapper(mappedPort, gw).catch(() => {});
     }
 
     const type = this.normalizeType(rawType);
@@ -765,15 +772,23 @@ export class TunnelManager {
     if (type === 'upnp') {
       this.status.isOnline = false;
       this.status.address = '';
-      const res = await this.upnpMapper(this.serverPort);
+      const targetPort = this.serverPort;
+      const res = await this.upnpMapper(targetPort);
+      if (gen !== this.startGeneration) {
+        if (res.success && res.controlUrl && res.serviceType) {
+          this.upnpUnmapper(targetPort, { controlUrl: res.controlUrl, serviceType: res.serviceType }).catch(() => {});
+        }
+        return;
+      }
       if (res.controlUrl && res.serviceType) {
         this.activeUpnpGateway = { controlUrl: res.controlUrl, serviceType: res.serviceType };
+        this.activeUpnpMappedPort = targetPort;
       }
       if (res.externalIp) {
         this.status.upnpExternalIp = res.externalIp;
       }
       if (res.success && res.externalIp) {
-        this.status.address = `${res.externalIp}:${this.serverPort}`;
+        this.status.address = `${res.externalIp}:${targetPort}`;
         this.status.isOnline = true;
         this.status.error = undefined;
       } else {
@@ -837,16 +852,16 @@ export class TunnelManager {
         proc.on('close', (code) => {
           if (this.playitProcess === proc) {
             this.playitProcess = null;
-            if (
-              !this.status.isOnline &&
-              this.status.playitState !== 'missing_binary' &&
-              this.status.playitState !== 'error'
-            ) {
+            const wasOnline = this.status.isOnline;
+            if (wasOnline || (this.status.playitState !== 'missing_binary' && this.status.playitState !== 'error')) {
               this.status.isOnline = false;
               this.status.address = '';
               if (code !== null && code !== 0) {
                 this.status.playitState = 'error';
                 this.status.error = `Процесс playit.exe завершился с кодом ${code}.`;
+              } else if (wasOnline) {
+                this.status.playitState = 'error';
+                this.status.error = 'Процесс playit.exe неожиданно завершился.';
               } else {
                 this.status.playitState = 'idle';
               }
@@ -869,8 +884,10 @@ export class TunnelManager {
     this.stopPlayitProcess();
     if (this.status.type === 'upnp' && this.activeUpnpGateway) {
       const gw = this.activeUpnpGateway;
+      const mappedPort = this.activeUpnpMappedPort ?? this.serverPort;
       this.activeUpnpGateway = null;
-      await this.upnpUnmapper(this.serverPort, gw).catch(() => {});
+      this.activeUpnpMappedPort = null;
+      await this.upnpUnmapper(mappedPort, gw).catch(() => {});
     }
     this.status.enabled = false;
     this.status.isOnline = false;

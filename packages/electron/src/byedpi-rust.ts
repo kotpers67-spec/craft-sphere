@@ -1,9 +1,8 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import net from 'node:net';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { fileURLToPath } from 'node:url';
 
 const execFileAsync = promisify(execFile);
 
@@ -19,6 +18,18 @@ export function getCurrentDir(): string {
     }
   } catch {}
   return typeof __dirname === 'string' && __dirname ? path.resolve(__dirname) : process.cwd();
+}
+
+function isRealDiskFile(filePath: string): boolean {
+  if (!filePath) return false;
+  // Нативные .node и .exe нельзя запускать напрямую изнутри app.asar — только с диска / app.asar.unpacked
+  const normalized = filePath.replace(/\\/g, '/').toLowerCase();
+  if (normalized.includes('.asar/')) return false;
+  try {
+    return fs.existsSync(filePath) && fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
 }
 
 export interface NativeRustCore {
@@ -40,29 +51,39 @@ export class ByeDpiRustBridge {
   }
 
   /**
-   * Поиск бинарника craft-sphere-cli.exe по стандартным путям проекта и продакшен сборки.
+   * Поиск единого бинарника craft-sphere-cli.exe (с учётом app.asar.unpacked и assets/bin).
    */
   public resolveCliPath(): string | null {
-    if (this.cachedCliPath && fs.existsSync(this.cachedCliPath)) {
+    if (this.cachedCliPath && isRealDiskFile(this.cachedCliPath)) {
       return this.cachedCliPath;
     }
 
     const currentDir = getCurrentDir();
-    const candidates = [
-      path.resolve(currentDir, '../bin/craft-sphere-cli.exe'),
-      path.resolve(currentDir, '../../bin/craft-sphere-cli.exe'),
-      path.resolve(process.resourcesPath || '', 'bin/craft-sphere-cli.exe'),
-      path.resolve(process.resourcesPath || '', 'assets/bin/craft-sphere-cli.exe'),
+    const resourcesPath = process.resourcesPath || '';
+    const candidates: string[] = [];
+
+    if (resourcesPath) {
+      candidates.push(
+        path.resolve(resourcesPath, 'assets/bin/craft-sphere-cli.exe'),
+        path.resolve(resourcesPath, 'app.asar.unpacked/assets/bin/craft-sphere-cli.exe'),
+        path.resolve(resourcesPath, 'app/assets/bin/craft-sphere-cli.exe'),
+        path.resolve(resourcesPath, 'bin/craft-sphere-cli.exe')
+      );
+    }
+
+    candidates.push(
+      path.resolve(currentDir, '../../../assets/bin/craft-sphere-cli.exe'),
+      path.resolve(currentDir, '../../assets/bin/craft-sphere-cli.exe'),
       path.resolve(currentDir, '../../rust-core/target/release/craft-sphere-cli.exe'),
       path.resolve(currentDir, '../../rust-core/target/debug/craft-sphere-cli.exe'),
-      path.resolve(currentDir, '../../../assets/bin/craft-sphere-cli.exe'),
-      path.resolve(process.cwd(), 'packages/electron/bin/craft-sphere-cli.exe'),
-      path.resolve(process.cwd(), 'packages/rust-core/target/release/craft-sphere-cli.exe'),
-      path.resolve(process.cwd(), 'bin/craft-sphere-cli.exe'),
-    ];
+      path.resolve(currentDir, '../bin/craft-sphere-cli.exe'),
+      path.resolve(currentDir, '../../bin/craft-sphere-cli.exe'),
+      path.resolve(process.cwd(), 'assets/bin/craft-sphere-cli.exe'),
+      path.resolve(process.cwd(), 'packages/rust-core/target/release/craft-sphere-cli.exe')
+    );
 
     for (const candidate of candidates) {
-      if (candidate && fs.existsSync(candidate)) {
+      if (isRealDiskFile(candidate)) {
         this.cachedCliPath = candidate;
         return candidate;
       }
@@ -72,7 +93,7 @@ export class ByeDpiRustBridge {
   }
 
   /**
-   * Попытка подключить нативный модуль craft-sphere-rust.node (N-API)
+   * Попытка подключить нативный модуль craft-sphere-rust.node (N-API) с диска или app.asar.unpacked.
    */
   public getNativeModule(): NativeRustCore | null {
     if (this.nativeModuleAttempted) {
@@ -81,26 +102,38 @@ export class ByeDpiRustBridge {
     this.nativeModuleAttempted = true;
 
     const currentDir = getCurrentDir();
-    const candidateNodePaths = [
-      path.resolve(process.resourcesPath || '', 'app/backend/dist/craft-sphere-rust.node'),
-      path.resolve(process.resourcesPath || '', 'app/packages/backend/craft-sphere-rust.node'),
-      path.resolve(process.resourcesPath || '', 'bin/craft-sphere-rust.node'),
-      path.resolve(currentDir, '../backend/dist/craft-sphere-rust.node'),
-      path.resolve(currentDir, '../../backend/dist/craft-sphere-rust.node'),
-      path.resolve(currentDir, '../craft-sphere-rust.node'),
+    const resourcesPath = process.resourcesPath || '';
+    const candidateNodePaths: string[] = [];
+
+    if (resourcesPath) {
+      candidateNodePaths.push(
+        path.resolve(resourcesPath, 'app.asar.unpacked/backend/craft-sphere-rust.node'),
+        path.resolve(resourcesPath, 'app.asar.unpacked/assets/bin/craft-sphere-rust.node'),
+        path.resolve(resourcesPath, 'app.asar.unpacked/craft-sphere-rust.node'),
+        path.resolve(resourcesPath, 'app/backend/craft-sphere-rust.node'),
+        path.resolve(resourcesPath, 'assets/bin/craft-sphere-rust.node'),
+        path.resolve(resourcesPath, 'bin/craft-sphere-rust.node')
+      );
+    }
+
+    candidateNodePaths.push(
+      path.resolve(currentDir, '../../backend/craft-sphere-rust.node'),
+      path.resolve(currentDir, '../../../packages/backend/craft-sphere-rust.node'),
       path.resolve(currentDir, '../../rust-core/craft-sphere-rust.node'),
+      path.resolve(currentDir, '../../../packages/rust-core/craft-sphere-rust.node'),
       path.resolve(currentDir, '../../rust-core/target/release/craft-sphere-rust.node'),
-      path.resolve(process.cwd(), 'packages/rust-core/craft-sphere-rust.node'),
-    ];
+      path.resolve(process.cwd(), 'packages/backend/craft-sphere-rust.node'),
+      path.resolve(process.cwd(), 'packages/rust-core/craft-sphere-rust.node')
+    );
 
     for (const nodePath of candidateNodePaths) {
-      if (fs.existsSync(nodePath)) {
+      if (isRealDiskFile(nodePath)) {
         try {
           const mod = require(nodePath);
           this.nativeModule = mod;
           return this.nativeModule;
         } catch {
-          // Игнорируем ошибку загрузки, используем CLI / TCP fallback
+          // Игнорируем ошибку загрузки, используем async net.Socket fallback
         }
       }
     }
@@ -112,10 +145,7 @@ export class ByeDpiRustBridge {
    * Fallback массив аргументов ByeDPI по умолчанию.
    */
   public getDefaultArgs(port: number = 10808, ttl?: number): string[] {
-    const args = [
-      '-i', '127.0.0.1',
-      '-p', String(port),
-    ];
+    const args = ['-i', '127.0.0.1', '-p', String(port)];
 
     if (ttl !== undefined && ttl > 0) {
       args.push('--ttl', String(ttl));
@@ -133,7 +163,7 @@ export class ByeDpiRustBridge {
   }
 
   /**
-   * Получение аргументов запуска ciadpi из craft-sphere-cli.exe (асинхронно)
+   * Получение аргументов запуска ciadpi из craft-sphere-cli.exe (асинхронно).
    */
   public async getByeDpiArgs(port: number = 10808, ttl?: number): Promise<string[]> {
     const cliPath = this.resolveCliPath();
@@ -166,89 +196,34 @@ export class ByeDpiRustBridge {
   }
 
   /**
-   * Синхронное получение аргументов запуска ciadpi из craft-sphere-cli.exe
-   */
-  public getByeDpiArgsSync(port: number = 10808, ttl?: number): string[] {
-    const cliPath = this.resolveCliPath();
-    if (!cliPath) {
-      return this.getDefaultArgs(port, ttl);
-    }
-
-    try {
-      const cliArgs = ['byedpi-args', String(port)];
-      if (ttl !== undefined && ttl > 0) {
-        cliArgs.push(String(ttl));
-      }
-
-      const output = execFileSync(cliPath, cliArgs, {
-        windowsHide: true,
-        timeout: 3000,
-        encoding: 'utf8',
-      }).trim();
-
-      if (!output) {
-        return this.getDefaultArgs(port, ttl);
-      }
-
-      const parsedArgs = output.split(/\s+/).filter(Boolean);
-      return parsedArgs.length > 0 ? parsedArgs : this.getDefaultArgs(port, ttl);
-    } catch {
-      return this.getDefaultArgs(port, ttl);
-    }
-  }
-
-  /**
-   * Проверка SOCKS5 handshake (RFC 1928):
-   * 1. Сначала N-API (probe_socks5 / probeSocks5)
-   * 2. Затем CLI (craft-sphere-cli probe-socks5)
-   * 3. Fallback: сокет RFC 1928 (запрос [0x05, 0x01, 0x00], ответ [0x05, 0x00])
+   * Асинхронная проверка SOCKS5 handshake (RFC 1928):
+   * 1. N-API (probeSocks5 / probe_socks5) если .node доступен
+   * 2. Прямой асинхронный net.Socket RFC 1928 (без повторных спавнов CLI)
    */
   public async probeSocks5(
     host: string = '127.0.0.1',
     port: number = 10808,
     timeoutMs: number = 3000
   ): Promise<boolean> {
-    // 1. Попытка через N-API ядро Rust
     const native = this.getNativeModule();
     if (native) {
       try {
-        if (typeof native.probe_socks5 === 'function') {
-          return await native.probe_socks5(host, port, timeoutMs);
-        }
         if (typeof native.probeSocks5 === 'function') {
           return await native.probeSocks5(host, port, timeoutMs);
         }
-      } catch {
-        // Ошибка вызова N-API, переходим к CLI
-      }
-    }
-
-    // 2. Попытка через Rust CLI
-    const cliPath = this.resolveCliPath();
-    if (cliPath) {
-      try {
-        const { stdout } = await execFileAsync(
-          cliPath,
-          ['probe-socks5', host, String(port), String(timeoutMs)],
-          {
-            windowsHide: true,
-            timeout: timeoutMs + 1000,
-          }
-        );
-        if (stdout.trim().toLowerCase() === 'true') {
-          return true;
+        if (typeof native.probe_socks5 === 'function') {
+          return await native.probe_socks5(host, port, timeoutMs);
         }
       } catch {
-        // Ошибка CLI, переходим к прямому сокету
+        // Ошибка вызова N-API, переходим к прямому сокету
       }
     }
 
-    // 3. Fallback: Прямая проверка SOCKS5 рукопожатия RFC 1928 через net.Socket
     return this.probeSocks5TcpSocket(host, port, timeoutMs);
   }
 
   /**
-   * Чистая реализация SOCKS5 Handshake RFC 1928 через net.Socket
+   * Чистая асинхронная реализация SOCKS5 Handshake RFC 1928 через net.Socket.
    */
   private probeSocks5TcpSocket(
     host: string,

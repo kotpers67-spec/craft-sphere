@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ModItem } from '@craft-sphere/shared';
-import { sanitizeFileName, ensureSafeTargetPath } from './security-validator.js';
-import { ResilientDownloader } from './resilient-downloader.js';
+import { sanitizeFileName } from './security-validator.js';
+import { ResilientDownloader, type DownloadProgressInfo } from './resilient-downloader.js';
 
 const GITHUB_API_URL = 'https://api.github.com';
-const USER_AGENT = 'CraftSphere-App/1.0.0 (contact@craftsphere.local)';
+const USER_AGENT = 'CraftSphere-App/1.5.0 (contact@craftsphere.local)';
 
 export class GitHubService {
   private serverDir: string;
@@ -65,9 +65,8 @@ export class GitHubService {
             title: repo.name,
             description: repo.description || 'Открытый репозиторий плагина Minecraft с GitHub Releases',
             iconUrl: repo.owner?.avatar_url,
-            downloads: (repo.stargazers_count || 0) * 15,
+            downloads: 0,
             follows: repo.stargazers_count || 0,
-            ratingScore: 4.9,
             author: repo.owner?.login || 'GitHub Contributor',
             categories: ['github', 'open-source', ...(repo.topics || [])],
             clientSide: 'unsupported',
@@ -82,7 +81,7 @@ export class GitHubService {
 
         return {
           hits,
-          total_hits: data.total_count || 5000,
+          total_hits: Number(data.total_count || hits.length),
         };
       }
     } catch (err: any) {
@@ -94,7 +93,8 @@ export class GitHubService {
 
   public async install(
     resourceIdOrSlug: string,
-    customName?: string
+    customName?: string,
+    onProgress?: (info: DownloadProgressInfo) => void
   ): Promise<{ success: boolean; message: string; fileName?: string }> {
     const raw = resourceIdOrSlug.replace(/^github-/, '').trim();
     const pluginsDir = path.join(this.serverDir, 'plugins');
@@ -150,6 +150,7 @@ export class GitHubService {
                 customName: fileName,
                 timeoutMs: 45000,
                 userAgent: USER_AGENT,
+                onProgress,
               }
             );
 

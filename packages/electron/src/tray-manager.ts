@@ -1,4 +1,5 @@
 import { app, BrowserWindow, Menu, nativeImage, NativeImage, Tray, shell } from 'electron';
+import fs from 'fs';
 
 export class TrayManager {
   private tray: Tray | null = null;
@@ -6,13 +7,14 @@ export class TrayManager {
   constructor(
     private readonly getWindow: () => BrowserWindow | null,
     private readonly onStopServer: () => Promise<void>,
-    private readonly onCreateWindow?: () => Promise<void>
+    private readonly onCreateWindow?: () => Promise<void>,
+    private readonly iconPath?: string
   ) {}
 
   public initialize(): void {
     if (this.tray) return;
 
-    const iconImage = this.createDefaultIcon();
+    const iconImage = this.loadTrayIcon();
     this.tray = new Tray(iconImage);
     this.tray.setToolTip('CraftSphere - Minecraft Server Studio');
 
@@ -37,35 +39,35 @@ export class TrayManager {
         label: 'Открыть Web UI в браузере (127.0.0.1:3001)',
         click: () => {
           shell.openExternal('http://127.0.0.1:3001');
-        }
+        },
       },
       {
         label: 'Показать графическое окно',
         click: () => {
           if (this.onCreateWindow && !this.getWindow()) {
-            this.onCreateWindow();
+            void this.onCreateWindow();
           } else {
             this.showWindow();
           }
-        }
+        },
       },
       {
         label: 'Скрыть окно',
-        click: () => this.hideWindow()
+        click: () => this.hideWindow(),
       },
       { type: 'separator' },
       {
         label: 'Остановить сервер Minecraft',
         click: async () => {
           await this.onStopServer();
-        }
+        },
       },
       {
         label: 'Выход',
         click: () => {
           app.quit();
-        }
-      }
+        },
+      },
     ]);
 
     this.tray.setContextMenu(contextMenu);
@@ -102,6 +104,16 @@ export class TrayManager {
       this.tray.destroy();
       this.tray = null;
     }
+  }
+
+  private loadTrayIcon(): NativeImage {
+    if (this.iconPath && fs.existsSync(this.iconPath)) {
+      const img = nativeImage.createFromPath(this.iconPath);
+      if (!img.isEmpty()) {
+        return img.resize({ width: 16, height: 16 });
+      }
+    }
+    return this.createDefaultIcon();
   }
 
   private createDefaultIcon(): NativeImage {

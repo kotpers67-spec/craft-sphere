@@ -1,13 +1,20 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pipeline } from 'node:stream/promises';
+import { Readable, Transform } from 'node:stream';
+import { sanitizeFileName, validateDownloadUrl, validateResolvedDownloadUrl } from './security-validator.js';
 
 const execFileAsync = promisify(execFile);
-import { Readable } from 'node:stream';
-import { sanitizeFileName, validateDownloadUrl } from './security-validator.js';
+
+export interface DownloadProgressInfo {
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+}
 
 export interface DownloadOptions {
   timeoutMs?: number;
@@ -18,6 +25,7 @@ export interface DownloadOptions {
   headers?: Record<string, string>;
   userAgent?: string;
   customName?: string;
+  onProgress?: (info: DownloadProgressInfo) => void;
 }
 
 export interface DownloadResult {
@@ -29,9 +37,10 @@ export interface DownloadResult {
   hashVerified?: boolean;
 }
 
-const DEFAULT_USER_AGENT = 'CraftSphere/1.0.0 (contact@craftsphere.local)';
+const DEFAULT_USER_AGENT = 'CraftSphere/1.5.0 (contact@craftsphere.local)';
 const DEFAULT_TIMEOUT_MS = 45000;
 const DEFAULT_MIN_SIZE = 1024;
+const MAX_REDIRECTS = 6;
 
 /**
  * Вычисляет хеш файла по заданному алгоритму (sha1, sha256, sha512).
@@ -175,7 +184,7 @@ export class ResilientDownloader {
     let finalContentType = '';
     let extractedFileName: string | undefined;
 
-    // 1. Попытка скачивания через нативный fetch
+    // 1. Попытка скачивания через нативный fetch с ручной проверкой каждого redirect (защита от 302 SSRF)
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -186,17 +195,42 @@ export class ResilientDownloader {
         ...(options.headers || {}),
       };
 
-      const response = await fetch(url, {
-        headers,
-        signal: controller.signal,
-        redirect: 'follow',
-      });
-      clearTimeout(timeoutId);
-
-      finalUrl = response.url || url;
-      if (!validateDownloadUrl(finalUrl)) {
-        throw new Error(`Перенаправление на недопустимый или небезопасный URL заблокировано: ${finalUrl}`);
+      let currentUrl = url;
+      let response: Response | undefined;
+      try {
+        for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+          if (!(await validateResolvedDownloadUrl(currentUrl))) {
+            throw new Error(`Перенаправление на недопустимый или небезопасный URL заблокировано: ${currentUrl}`);
+          }
+          const res = await fetch(currentUrl, {
+            headers,
+            signal: controller.signal,
+            redirect: 'manual',
+          });
+          if ([301, 302, 303, 307, 308].includes(res.status)) {
+            const loc = res.headers.get('location');
+            await res.body?.cancel();
+            if (!loc) {
+              throw new Error(`Пустой заголовок Location при HTTP ${res.status}`);
+            }
+            if (hop === MAX_REDIRECTS) {
+              throw new Error('Превышено максимальное число HTTP-перенаправлений');
+            }
+            currentUrl = new URL(loc, currentUrl).href;
+            continue;
+          }
+          response = res;
+          break;
+        }
+      } finally {
+        clearTimeout(timeoutId);
       }
+
+      if (!response) {
+        throw new Error('Не удалось получить финальный HTTP-ответ');
+      }
+
+      finalUrl = currentUrl;
       finalContentType = response.headers.get('content-type') || '';
       const contentDisposition = response.headers.get('content-disposition');
 
@@ -221,13 +255,42 @@ export class ResilientDownloader {
           }
         }
 
+        const totalBytes = parseInt(response.headers.get('content-length') || '0', 10) || 0;
+        let downloadedBytes = 0;
+        let lastEmitAt = 0;
+        const onProgress = options.onProgress;
+
+        const progressStream = new Transform({
+          transform(chunk, _enc, cb) {
+            downloadedBytes += chunk.length;
+            if (onProgress) {
+              const now = Date.now();
+              if (now - lastEmitAt >= 120 || (totalBytes > 0 && downloadedBytes >= totalBytes)) {
+                lastEmitAt = now;
+                const percent = totalBytes > 0 ? Math.min(99, Math.round((downloadedBytes / totalBytes) * 100)) : 50;
+                onProgress({ downloadedBytes, totalBytes, percent });
+              }
+            }
+            cb(null, chunk);
+          },
+        });
+
         const nodeStream = Readable.fromWeb(response.body as any);
-        await pipeline(nodeStream, fs.createWriteStream(finalDestPath));
+        await pipeline(nodeStream, progressStream, fs.createWriteStream(finalDestPath));
+        if (onProgress) {
+          onProgress({ downloadedBytes, totalBytes: totalBytes || downloadedBytes, percent: 100 });
+        }
         downloadSucceeded = true;
       }
     } catch (fetchErr: any) {
+      const msg = String(fetchErr?.message || fetchErr);
+      // Никогда не обходим блокировки безопасности через curl.exe
+      if (msg.includes('заблокировано') || msg.includes('перенаправлений') || msg.includes('HTML-страницу')) {
+        return { success: false, error: msg };
+      }
+
       console.warn(
-        `[ResilientDownloader] fetch завершился ошибкой (${fetchErr?.message || fetchErr}). Запуск резервного curl.exe...`
+        `[ResilientDownloader] fetch завершился ошибкой (${msg}). Запуск резервного curl.exe...`
       );
 
       // Очищаем частично загруженный файл, если есть
@@ -235,12 +298,23 @@ export class ResilientDownloader {
         if (fs.existsSync(finalDestPath)) fs.unlinkSync(finalDestPath);
       } catch {}
 
+      if (!(await validateResolvedDownloadUrl(url))) {
+        return {
+          success: false,
+          error: `Загрузка заблокирована политикой безопасности (недопустимый URL/DNS): ${url}`,
+        };
+      }
+
       // 2. Резервный вызов curl.exe для обхода проблем TLS renegotiation (например, cdn.modrinth.com на Windows)
+      const headerTmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'cs-dl-hdr-'));
+      const headerTmpPath = path.join(headerTmpDir, 'headers.txt');
       try {
         const curlTimeoutSeconds = Math.max(10, Math.ceil(timeoutMs / 1000));
         const curlArgs: string[] = [
           '-s',
           '-L',
+          '--max-redirs',
+          String(MAX_REDIRECTS),
           '--fail',
           '--proto',
           '=https',
@@ -248,6 +322,8 @@ export class ResilientDownloader {
           '=https',
           '--max-time',
           String(curlTimeoutSeconds),
+          '-D',
+          headerTmpPath,
           '-A',
           userAgent,
         ];
@@ -261,12 +337,33 @@ export class ResilientDownloader {
         // Передаем URL и путь назначения в curl
         curlArgs.push(url, '-o', finalDestPath);
 
-        await execFileAsync('curl.exe', curlArgs, {
+        const { stdout: effectiveUrlOut } = await execFileAsync('curl.exe', [...curlArgs, '-w', '%{url_effective}'], {
           windowsHide: true,
           timeout: timeoutMs + 5000,
         });
 
+        const effUrl = (effectiveUrlOut || '').trim();
+        if (effUrl && !validateDownloadUrl(effUrl)) {
+          try { fs.unlinkSync(finalDestPath); } catch {}
+          throw new Error(`Перенаправление curl на небезопасный URL: ${effUrl}`);
+        }
+
         if (fs.existsSync(finalDestPath)) {
+          // Уточняем имя файла из заголовка Content-Disposition, сохранённого curl
+          if (!options.customName && fs.existsSync(headerTmpPath)) {
+            try {
+              const rawHeaders = await fs.promises.readFile(headerTmpPath, 'utf8');
+              const matches = Array.from(rawHeaders.matchAll(/^content-disposition:\s*(.+)$/gim));
+              const lastDisp = matches.length > 0 ? matches[matches.length - 1][1].trim() : null;
+              const resolvedName = extractFileNameFromHeadersOrUrl(lastDisp, effUrl || url, targetFileName);
+              if (resolvedName && resolvedName !== targetFileName) {
+                const renamedPath = path.join(destDir, resolvedName);
+                await fs.promises.rename(finalDestPath, renamedPath);
+                targetFileName = resolvedName;
+                finalDestPath = renamedPath;
+              }
+            } catch {}
+          }
           downloadSucceeded = true;
           console.log(`[ResilientDownloader] curl.exe успешно скачал файл: ${finalDestPath}`);
         } else {
@@ -282,6 +379,8 @@ export class ResilientDownloader {
           success: false,
           error: `Не удалось загрузить файл ни через fetch, ни через curl.exe: ${curlErr?.message || curlErr}`,
         };
+      } finally {
+        await fs.promises.rm(headerTmpDir, { recursive: true, force: true }).catch(() => {});
       }
     }
 

@@ -7,8 +7,12 @@ import { pipeline } from 'node:stream/promises';
 import { Readable, Transform } from 'node:stream';
 import type { ServerCoreVersion, ServerSoftwareType } from '@craft-sphere/shared';
 import { getRequiredJavaVersion, resolveJavaExecutable } from './java-runtime.js';
+import { validateDownloadUrl, validateResolvedDownloadUrl } from './security-validator.js';
 
 const execFileAsync = promisify(execFile);
+const VERSIONS_CACHE_TTL_MS = 30 * 60 * 1000;
+const VERSION_PARAM_REGEX = /^[a-zA-Z0-9._-]+$/;
+const USER_AGENT = 'CraftSphere/1.5.0';
 
 export interface CoreDownloadProgress {
   software: ServerSoftwareType;
@@ -61,6 +65,7 @@ const NEOFORGE_RECOMMENDED_BUILDS: Record<string, string> = {
 
 export class PaperMcService extends EventEmitter {
   private serverDir: string;
+  private versionsCache = new Map<ServerSoftwareType, { expiresAt: number; items: ServerCoreVersion[] }>();
   private currentProgress: CoreDownloadProgress = {
     software: 'paper',
     gameVersion: '1.20.4',
@@ -85,9 +90,27 @@ export class PaperMcService extends EventEmitter {
   }
 
   public async getVersions(software: ServerSoftwareType): Promise<ServerCoreVersion[]> {
+    const cached = this.versionsCache.get(software);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.items;
+    }
+
+    const storeAndReturn = (items: ServerCoreVersion[], isLive: boolean): ServerCoreVersion[] => {
+      if (isLive && items.length > 0) {
+        this.versionsCache.set(software, {
+          expiresAt: Date.now() + VERSIONS_CACHE_TTL_MS,
+          items,
+        });
+      }
+      return items;
+    };
+
     if (software === 'paper' || software === 'folia') {
       try {
-        const res = await fetch(`https://fill.papermc.io/v3/projects/${software}`);
+        const res = await fetch(`https://fill.papermc.io/v3/projects/${encodeURIComponent(software)}`, {
+          headers: { 'User-Agent': USER_AGENT },
+          signal: AbortSignal.timeout(10000),
+        });
         if (!res.ok) throw new Error(`${software} API unavailable`);
         const data = (await res.json()) as any;
         const versionGroups = data.versions || {};
@@ -96,7 +119,7 @@ export class PaperMcService extends EventEmitter {
         for (const [_, subVers] of Object.entries(versionGroups)) {
           if (Array.isArray(subVers)) {
             for (const v of subVers) {
-              if (!v.includes('pre') && !v.includes('rc') && !v.includes('alpha') && !v.includes('beta')) {
+              if (typeof v === 'string' && !v.includes('pre') && !v.includes('rc') && !v.includes('alpha') && !v.includes('beta')) {
                 allVersions.push(v);
               }
             }
@@ -106,12 +129,15 @@ export class PaperMcService extends EventEmitter {
         const uniqueVersions = Array.from(new Set(allVersions)).sort(compareMcVersions);
         const label = software === 'folia' ? 'Folia' : 'Paper';
 
-        return uniqueVersions.map((ver) => ({
-          id: `${software}-${ver}`,
-          name: `${label} ${ver}`,
-          software,
-          gameVersion: ver,
-        }));
+        return storeAndReturn(
+          uniqueVersions.map((ver) => ({
+            id: `${software}-${ver}`,
+            name: `${label} ${ver}`,
+            software,
+            gameVersion: ver,
+          })),
+          true
+        );
       } catch {
         return this.getDefaultVersions(software);
       }
@@ -119,19 +145,25 @@ export class PaperMcService extends EventEmitter {
 
     if (software === 'purpur') {
       try {
-        const res = await fetch('https://api.purpurmc.org/v2/purpur');
+        const res = await fetch('https://api.purpurmc.org/v2/purpur', {
+          headers: { 'User-Agent': USER_AGENT },
+          signal: AbortSignal.timeout(10000),
+        });
         if (!res.ok) throw new Error('Purpur API unavailable');
         const data = (await res.json()) as any;
         const versions: string[] = (data.versions || [])
           .filter((v: string) => !v.includes('pre') && !v.includes('rc'))
           .sort(compareMcVersions);
 
-        return versions.map((ver) => ({
-          id: `purpur-${ver}`,
-          name: `Purpur ${ver}`,
-          software: 'purpur',
-          gameVersion: ver,
-        }));
+        return storeAndReturn(
+          versions.map((ver) => ({
+            id: `purpur-${ver}`,
+            name: `Purpur ${ver}`,
+            software: 'purpur',
+            gameVersion: ver,
+          })),
+          true
+        );
       } catch {
         return this.getDefaultVersions('purpur');
       }
@@ -139,7 +171,10 @@ export class PaperMcService extends EventEmitter {
 
     if (software === 'fabric') {
       try {
-        const res = await fetch('https://meta.fabricmc.net/v2/versions/game');
+        const res = await fetch('https://meta.fabricmc.net/v2/versions/game', {
+          headers: { 'User-Agent': USER_AGENT },
+          signal: AbortSignal.timeout(10000),
+        });
         if (!res.ok) throw new Error('Fabric API unavailable');
         const data = (await res.json()) as any[];
         const releases = data
@@ -147,12 +182,15 @@ export class PaperMcService extends EventEmitter {
           .map((g) => g.version as string)
           .sort(compareMcVersions);
 
-        return releases.map((ver) => ({
-          id: `fabric-${ver}`,
-          name: `Fabric ${ver}`,
-          software: 'fabric',
-          gameVersion: ver,
-        }));
+        return storeAndReturn(
+          releases.map((ver) => ({
+            id: `fabric-${ver}`,
+            name: `Fabric ${ver}`,
+            software: 'fabric',
+            gameVersion: ver,
+          })),
+          true
+        );
       } catch {
         return this.getDefaultVersions('fabric');
       }
@@ -160,7 +198,10 @@ export class PaperMcService extends EventEmitter {
 
     if (software === 'forge') {
       try {
-        const res = await fetch('https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json');
+        const res = await fetch('https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json', {
+          headers: { 'User-Agent': USER_AGENT },
+          signal: AbortSignal.timeout(10000),
+        });
         if (res.ok) {
           const data = (await res.json()) as { promos?: Record<string, string> };
           const promos = data.promos || {};
@@ -169,13 +210,16 @@ export class PaperMcService extends EventEmitter {
             .filter((v) => !v.includes('pre') && !v.includes('rc'));
           const unique = Array.from(new Set(rawVersions)).sort(compareMcVersions);
           if (unique.length > 0) {
-            return unique.map((ver) => ({
-              id: `forge-${ver}`,
-              name: `Forge ${ver}`,
-              software: 'forge',
-              gameVersion: ver,
-              build: promos[`${ver}-recommended`] || promos[`${ver}-latest`],
-            }));
+            return storeAndReturn(
+              unique.map((ver) => ({
+                id: `forge-${ver}`,
+                name: `Forge ${ver}`,
+                software: 'forge',
+                gameVersion: ver,
+                build: promos[`${ver}-recommended`] || promos[`${ver}-latest`],
+              })),
+              true
+            );
           }
         }
       } catch {}
@@ -184,7 +228,10 @@ export class PaperMcService extends EventEmitter {
 
     if (software === 'neoforge') {
       try {
-        const res = await fetch('https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge');
+        const res = await fetch('https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge', {
+          headers: { 'User-Agent': USER_AGENT },
+          signal: AbortSignal.timeout(10000),
+        });
         if (res.ok) {
           const data = (await res.json()) as { versions?: string[] };
           const allBuilds = (data.versions || []).filter((v) => /^\d+\.\d+\.\d+/.test(v));
@@ -196,13 +243,16 @@ export class PaperMcService extends EventEmitter {
           }
           const sortedMc = Array.from(latestByMc.keys()).sort(compareMcVersions);
           if (sortedMc.length > 0) {
-            return sortedMc.map((ver) => ({
-              id: `neoforge-${ver}`,
-              name: `NeoForge ${ver}`,
-              software: 'neoforge',
-              gameVersion: ver,
-              build: latestByMc.get(ver),
-            }));
+            return storeAndReturn(
+              sortedMc.map((ver) => ({
+                id: `neoforge-${ver}`,
+                name: `NeoForge ${ver}`,
+                software: 'neoforge',
+                gameVersion: ver,
+                build: latestByMc.get(ver),
+              })),
+              true
+            );
           }
         }
       } catch {}
@@ -211,7 +261,10 @@ export class PaperMcService extends EventEmitter {
 
     if (software === 'vanilla') {
       try {
-        const res = await fetch('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json');
+        const res = await fetch('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json', {
+          headers: { 'User-Agent': USER_AGENT },
+          signal: AbortSignal.timeout(10000),
+        });
         if (!res.ok) throw new Error('Mojang API unavailable');
         const data = (await res.json()) as any;
         const releases = (data.versions || [])
@@ -219,12 +272,15 @@ export class PaperMcService extends EventEmitter {
           .map((v: any) => v.id as string)
           .sort(compareMcVersions);
 
-        return releases.map((ver: string) => ({
-          id: `vanilla-${ver}`,
-          name: `Vanilla ${ver}`,
-          software: 'vanilla',
-          gameVersion: ver,
-        }));
+        return storeAndReturn(
+          releases.map((ver: string) => ({
+            id: `vanilla-${ver}`,
+            name: `Vanilla ${ver}`,
+            software: 'vanilla',
+            gameVersion: ver,
+          })),
+          true
+        );
       } catch {
         return this.getDefaultVersions('vanilla');
       }
@@ -239,23 +295,44 @@ export class PaperMcService extends EventEmitter {
     build?: string
   ): Promise<{ success: boolean; message: string; downloadPath?: string }> {
     try {
+      const cleanVer = (gameVersion || '').trim();
+      const cleanBuild = build ? build.trim() : undefined;
+      if (!VERSION_PARAM_REGEX.test(cleanVer)) {
+        throw new Error(`Некорректная версия Minecraft: ${gameVersion}`);
+      }
+      if (cleanBuild && !VERSION_PARAM_REGEX.test(cleanBuild)) {
+        throw new Error(`Некорректный номер сборки: ${build}`);
+      }
+
       let downloadUrl = '';
-      let resolvedBuild = build;
+      let resolvedBuild = cleanBuild;
 
       if (software === 'paper' || software === 'folia') {
-        let buildNumber = build;
+        let buildNumber = cleanBuild;
         if (!buildNumber) {
-          const buildsRes = await fetch(`https://fill.papermc.io/v3/projects/${software}/versions/${gameVersion}`);
-          if (!buildsRes.ok) throw new Error(`Не удалось получить сборки ${software} для ${gameVersion}`);
+          const buildsRes = await fetch(
+            `https://fill.papermc.io/v3/projects/${encodeURIComponent(software)}/versions/${encodeURIComponent(cleanVer)}`,
+            { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(10000) }
+          );
+          if (!buildsRes.ok) throw new Error(`Не удалось получить сборки ${software} для ${cleanVer}`);
           const buildsData = (await buildsRes.json()) as any;
-          const buildsList = buildsData.builds || [];
-          if (buildsList.length === 0) throw new Error(`Нет сборок ${software} для ${gameVersion}`);
-          buildNumber = buildsList[0]?.toString();
+          const buildsList: any[] = Array.isArray(buildsData.builds) ? buildsData.builds : [];
+          if (buildsList.length === 0) throw new Error(`Нет сборок ${software} для ${cleanVer}`);
+          const ids = buildsList
+            .map((entry) => (typeof entry === 'object' && entry !== null ? entry.id : entry))
+            .filter((v) => v !== undefined && v !== null)
+            .map((v) => String(v))
+            .sort((a, b) => (parseInt(b, 10) || 0) - (parseInt(a, 10) || 0));
+          buildNumber = ids[0];
+          if (!buildNumber || !VERSION_PARAM_REGEX.test(buildNumber)) {
+            throw new Error(`Некорректный формат сборок ${software} для ${cleanVer}`);
+          }
         }
         resolvedBuild = buildNumber;
 
         const buildDetailRes = await fetch(
-          `https://fill.papermc.io/v3/projects/${software}/versions/${gameVersion}/builds/${buildNumber}`
+          `https://fill.papermc.io/v3/projects/${encodeURIComponent(software)}/versions/${encodeURIComponent(cleanVer)}/builds/${encodeURIComponent(buildNumber)}`,
+          { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(10000) }
         );
         if (!buildDetailRes.ok) throw new Error(`Ошибка получения деталей сборки #${buildNumber}`);
         const buildDetail = (await buildDetailRes.json()) as any;
@@ -264,12 +341,15 @@ export class PaperMcService extends EventEmitter {
           buildDetail.downloads?.['application']?.url ||
           buildDetail.downloads?.['server:mojang']?.url;
       } else if (software === 'purpur') {
-        downloadUrl = `https://api.purpurmc.org/v2/purpur/${gameVersion}/latest/download`;
+        downloadUrl = `https://api.purpurmc.org/v2/purpur/${encodeURIComponent(cleanVer)}/latest/download`;
       } else if (software === 'fabric') {
         let loaderVersion = '0.16.10';
         let installerVersion = '1.0.1';
         try {
-          const metaRes = await fetch(`https://meta.fabricmc.net/v2/versions/loader/${gameVersion}`);
+          const metaRes = await fetch(
+            `https://meta.fabricmc.net/v2/versions/loader/${encodeURIComponent(cleanVer)}`,
+            { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(10000) }
+          );
           if (metaRes.ok) {
             const loaders = (await metaRes.json()) as any[];
             if (Array.isArray(loaders) && loaders.length > 0) {
@@ -283,69 +363,81 @@ export class PaperMcService extends EventEmitter {
             }
           }
         } catch (err) {
-          console.warn(`[PaperMcService] Fallback loader для Fabric ${gameVersion}: ${loaderVersion}`);
+          console.warn(`[PaperMcService] Fallback loader для Fabric ${cleanVer}: ${loaderVersion}`);
         }
         resolvedBuild = loaderVersion;
-        downloadUrl = `https://meta.fabricmc.net/v2/versions/loader/${gameVersion}/${loaderVersion}/${installerVersion}/server/jar`;
+        downloadUrl = `https://meta.fabricmc.net/v2/versions/loader/${encodeURIComponent(cleanVer)}/${encodeURIComponent(loaderVersion)}/${encodeURIComponent(installerVersion)}/server/jar`;
       } else if (software === 'forge') {
-        let forgeBuild = build;
+        let forgeBuild = cleanBuild;
         if (!forgeBuild) {
           try {
-            const promoRes = await fetch('https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json');
+            const promoRes = await fetch('https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json', {
+              headers: { 'User-Agent': USER_AGENT },
+              signal: AbortSignal.timeout(10000),
+            });
             if (promoRes.ok) {
               const promoData = (await promoRes.json()) as { promos?: Record<string, string> };
               forgeBuild =
-                promoData.promos?.[`${gameVersion}-recommended`] ||
-                promoData.promos?.[`${gameVersion}-latest`];
+                promoData.promos?.[`${cleanVer}-recommended`] ||
+                promoData.promos?.[`${cleanVer}-latest`];
             }
           } catch {}
         }
         if (!forgeBuild) {
-          forgeBuild = FORGE_RECOMMENDED_BUILDS[gameVersion] || '47.3.0';
+          forgeBuild = FORGE_RECOMMENDED_BUILDS[cleanVer];
+        }
+        if (!forgeBuild) {
+          throw new Error(`Не найдена сборка Forge для версии ${cleanVer}`);
         }
         resolvedBuild = forgeBuild;
-        const fullForgeVersion = forgeBuild.includes('-') ? forgeBuild : `${gameVersion}-${forgeBuild}`;
-        downloadUrl = `https://maven.minecraftforge.net/net/minecraftforge/forge/${fullForgeVersion}/forge-${fullForgeVersion}-installer.jar`;
+        const fullForgeVersion = forgeBuild.includes('-') ? forgeBuild : `${cleanVer}-${forgeBuild}`;
+        downloadUrl = `https://maven.minecraftforge.net/net/minecraftforge/forge/${encodeURIComponent(fullForgeVersion)}/forge-${encodeURIComponent(fullForgeVersion)}-installer.jar`;
       } else if (software === 'neoforge') {
-        let neoBuild = build;
+        let neoBuild = cleanBuild;
         if (!neoBuild) {
-          neoBuild = NEOFORGE_RECOMMENDED_BUILDS[gameVersion];
+          neoBuild = NEOFORGE_RECOMMENDED_BUILDS[cleanVer];
         }
         if (!neoBuild) {
-          const stripped = gameVersion.startsWith('1.') ? gameVersion.slice(2) : gameVersion;
-          neoBuild = `${stripped}.0`;
+          throw new Error(`Не найдена рекомендуемая сборка NeoForge для версии ${cleanVer}`);
         }
         resolvedBuild = neoBuild;
-        downloadUrl = `https://maven.neoforged.net/releases/net/neoforged/neoforge/${neoBuild}/neoforge-${neoBuild}-installer.jar`;
+        downloadUrl = `https://maven.neoforged.net/releases/net/neoforged/neoforge/${encodeURIComponent(neoBuild)}/neoforge-${encodeURIComponent(neoBuild)}-installer.jar`;
       } else if (software === 'vanilla') {
-        try {
-          const manifestRes = await fetch('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json');
-          if (manifestRes.ok) {
-            const manifest = (await manifestRes.json()) as any;
-            const targetMeta = manifest.versions?.find((v: any) => v.id === gameVersion);
-            if (targetMeta?.url) {
-              const pkgRes = await fetch(targetMeta.url);
-              if (pkgRes.ok) {
-                const pkg = (await pkgRes.json()) as any;
-                downloadUrl = pkg.downloads?.server?.url || '';
-              }
-            }
-          }
-        } catch (e) {
-          console.warn('[PaperMcService] Не удалось получить Vanilla манифест для', gameVersion, e);
+        const manifestRes = await fetch('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json', {
+          headers: { 'User-Agent': USER_AGENT },
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!manifestRes.ok) {
+          throw new Error(`Mojang API недоступен (HTTP ${manifestRes.status}). Повторите позже.`);
         }
-
-        if (!downloadUrl) {
-          downloadUrl = `https://piston-data.mojang.com/v1/objects/145ff0858209bcfc64f830770fa94f8307a04944/server.jar`;
+        const manifest = (await manifestRes.json()) as any;
+        const targetMeta = manifest.versions?.find((v: any) => v.id === cleanVer);
+        if (!targetMeta?.url) {
+          throw new Error(`Версия Vanilla ${cleanVer} не найдена в манифесте Mojang.`);
         }
+        const pkgRes = await fetch(targetMeta.url, {
+          headers: { 'User-Agent': USER_AGENT },
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!pkgRes.ok) {
+          throw new Error(`Не удалось загрузить манифест версии ${cleanVer} (HTTP ${pkgRes.status}).`);
+        }
+        const pkg = (await pkgRes.json()) as any;
+        downloadUrl = pkg.downloads?.server?.url || '';
       }
 
       if (!downloadUrl) {
-        return { success: false, message: 'Ссылка для скачивания не найдена.' };
+        throw new Error(`Ссылка для скачивания ${software} ${cleanVer} не найдена.`);
+      }
+      if (!validateDownloadUrl(downloadUrl) || !(await validateResolvedDownloadUrl(downloadUrl))) {
+        throw new Error(`Небезопасная ссылка загрузки ядра: ${downloadUrl}`);
       }
 
-      console.log(`[PaperMcService] Скачивание ${software} ${gameVersion} из: ${downloadUrl}`);
-      const res = await fetch(downloadUrl);
+      console.log(`[PaperMcService] Скачивание ${software} ${cleanVer} из: ${downloadUrl}`);
+      const res = await fetch(downloadUrl, {
+        headers: { 'User-Agent': USER_AGENT },
+        signal: AbortSignal.timeout(180_000),
+      });
       if (!res.ok || !res.body) {
         this.currentProgress = {
           software,
@@ -487,6 +579,17 @@ export class PaperMcService extends EventEmitter {
       };
     } catch (err: any) {
       console.error('[PaperMcService] Ошибка скачивания ядра:', err);
+      this.currentProgress = {
+        software,
+        gameVersion,
+        percent: 0,
+        downloadedBytes: 0,
+        totalBytes: 0,
+        speedMb: 0,
+        status: 'error',
+        message: err?.message || 'Ошибка скачивания ядра',
+      };
+      this.emit('progress', this.currentProgress);
       return { success: false, message: `Сбой: ${err.message}` };
     }
   }

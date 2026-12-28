@@ -605,7 +605,7 @@ export const PlayerInventoryModal: React.FC<PlayerInventoryModalProps> = ({
     >
       <div
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-        className={`mc-window my-auto max-h-[calc(100vh-56px)] overflow-y-auto ${
+        className={`dark-surface mc-window my-auto max-h-[calc(100vh-56px)] overflow-y-auto ${
           isExpanded ? 'expanded' : ''
         } ${damageShake ? 'damage-shake' : ''}`}
         role="dialog"

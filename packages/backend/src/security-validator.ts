@@ -1,6 +1,7 @@
 import path from 'node:path';
 import net from 'node:net';
 import fs from 'node:fs';
+import dns from 'node:dns/promises';
 
 /**
  * Разрешенные безопасные расширения для файлов Minecraft сервера
@@ -11,15 +12,43 @@ export const ALLOWED_EXTENSIONS = new Set<string>(['.jar', '.zip']);
  * Категорически запрещенные исполняемые расширения
  */
 export const FORBIDDEN_EXTENSIONS = new Set<string>([
-  '.exe', '.bat', '.cmd', '.sh', '.ps1', '.vbs', '.vbe', '.wsf',
-  '.wsh', '.scr', '.pif', '.dll', '.so', '.dylib', '.msi', '.com',
-  '.app', '.hta', '.cpl', '.bin', '.js', '.py'
+  '.exe', '.bat', '.cmd', '.sh', '.ps1', '.ps1xml', '.psm1', '.psd1',
+  '.vbs', '.vbe', '.wsf', '.wsh', '.scr', '.pif', '.dll', '.so', '.dylib',
+  '.msi', '.com', '.app', '.hta', '.cpl', '.bin', '.js', '.mjs', '.cjs',
+  '.jse', '.py', '.lnk', '.reg', '.scf', '.inf', '.url'
 ]);
 
 /**
  * Зарезервированные системные имена устройств Windows
  */
 const WINDOWS_RESERVED_NAMES = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$/i;
+
+/**
+ * Обрезает хвостовые точки и пробелы, как это делает файловая система Windows.
+ */
+export function stripTrailingDotsAndSpaces(name: string): string {
+  return name.replace(/[.\s]+$/g, '');
+}
+
+/**
+ * Проверяет, содержит ли имя файла запрещенное расширение (после нормализации хвостовых точек и пробелов).
+ * Возвращает найденное запрещенное расширение или null.
+ */
+export function getForbiddenExtension(filename: string): string | null {
+  if (!filename || typeof filename !== 'string') return '.invalid';
+  const normalized = stripTrailingDotsAndSpaces(filename.trim()).toLowerCase();
+  if (!normalized) return '.invalid';
+  const ext = path.extname(normalized);
+  if (ext && FORBIDDEN_EXTENSIONS.has(ext)) {
+    return ext;
+  }
+  for (const forbiddenExt of FORBIDDEN_EXTENSIONS) {
+    if (normalized.endsWith(forbiddenExt)) {
+      return forbiddenExt;
+    }
+  }
+  return null;
+}
 
 /**
  * Очищает имя файла от Path Traversal, запрещенных символов Windows/Linux и инъекций.
@@ -59,18 +88,19 @@ export function sanitizeFileName(name: string): string {
 /**
  * Проверяет безопасность расширения файла.
  * Разрешены только: .jar, .zip (датапаки/ресурспаки).
- * Запрещены любые исполняемые файлы и двойные расширения (например, test.jar.exe).
+ * Запрещены любые исполняемые файлы и двойные расширения (например, test.jar.exe, shell.bat.).
  */
 export function isSafeExtension(filename: string): boolean {
   if (!filename || typeof filename !== 'string') return false;
 
-  const lower = filename.toLowerCase().trim();
+  const trimmed = filename.trim();
+  if (trimmed.includes('\0') || trimmed.includes(':')) return false;
 
-  // Проверка двойных расширений (например, payload.jar.exe или plugin.zip.bat)
-  for (const dangerousExt of FORBIDDEN_EXTENSIONS) {
-    if (lower.endsWith(dangerousExt)) {
-      return false;
-    }
+  const lower = stripTrailingDotsAndSpaces(trimmed).toLowerCase();
+  if (!lower) return false;
+
+  if (getForbiddenExtension(lower) !== null) {
+    return false;
   }
 
   const ext = path.extname(lower);
@@ -120,21 +150,89 @@ function isPrivateIPv4(ip: string): boolean {
 }
 
 /**
- * Извлекает IPv4 из IPv4-mapped / IPv4-compatible IPv6 адреса (например, ::ffff:127.0.0.1 или ::ffff:7f00:1).
+ * Разворачивает сокращенный IPv6 адрес в 8 16-битных групп.
+ */
+function expandIPv6Groups(ipv6: string): number[] | null {
+  let addr = ipv6.toLowerCase().split('%')[0];
+  if (!addr) return null;
+
+  // Если хвост в dotted-quad форме (например ::ffff:127.0.0.1), конвертируем последние 2 группы
+  const lastColon = addr.lastIndexOf(':');
+  if (lastColon !== -1 && addr.includes('.')) {
+    const tail = addr.slice(lastColon + 1);
+    const octets = tail.split('.').map((p) => Number(p));
+    if (octets.length !== 4 || octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) {
+      return null;
+    }
+    const g6 = ((octets[0] << 8) | octets[1]).toString(16);
+    const g7 = ((octets[2] << 8) | octets[3]).toString(16);
+    addr = `${addr.slice(0, lastColon)}:${g6}:${g7}`;
+  }
+
+  const halves = addr.split('::');
+  if (halves.length > 2) return null;
+
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return [];
+    const parts = side.split(':');
+    const out: number[] = [];
+    for (const part of parts) {
+      if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+      out.push(parseInt(part, 16));
+    }
+    return out;
+  };
+
+  const left = parseSide(halves[0]);
+  if (!left) return null;
+
+  if (halves.length === 1) {
+    return left.length === 8 ? left : null;
+  }
+
+  const right = parseSide(halves[1]);
+  if (!right) return null;
+  const missing = 8 - left.length - right.length;
+  if (missing < 0) return null;
+
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+/**
+ * Извлекает IPv4 из IPv4-mapped / IPv4-compatible IPv6 адреса (включая полную 8-групповую запись).
  */
 function extractMappedIPv4(ipv6: string): string | null {
-  const lower = ipv6.toLowerCase();
-  const dottedMatch = lower.match(/^(?:0:0:0:0:0:(?:ffff|0)|::(?:ffff:)?):?(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
-  if (dottedMatch && dottedMatch[1]) {
-    return dottedMatch[1];
-  }
-  const hexMatch = lower.match(/^(?:::ffff:|0:0:0:0:0:ffff:)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (hexMatch) {
-    const hi = parseInt(hexMatch[1], 16);
-    const lo = parseInt(hexMatch[2], 16);
+  const groups = expandIPv6Groups(ipv6);
+  if (!groups) return null;
+  const firstFiveZero = groups[0] === 0 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0 && groups[4] === 0;
+  if (firstFiveZero && (groups[5] === 0xffff || groups[5] === 0x0000)) {
+    // Исключаем :: и ::1 (они обрабатываются отдельно)
+    if (groups[5] === 0 && groups[6] === 0 && (groups[7] === 0 || groups[7] === 1)) {
+      return null;
+    }
+    const hi = groups[6];
+    const lo = groups[7];
     return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
   }
   return null;
+}
+
+function isPrivateIPv6(hostname: string): boolean {
+  const groups = expandIPv6Groups(hostname);
+  if (!groups) return true;
+  const mappedV4 = extractMappedIPv4(hostname);
+  if (mappedV4) {
+    return isPrivateIPv4(mappedV4);
+  }
+  const allZero = groups.every((g) => g === 0);
+  const isLoopback = groups.slice(0, 7).every((g) => g === 0) && groups[7] === 1;
+  if (allZero || isLoopback) return true;
+  const first = groups[0];
+  // fe80::/10 link-local, fc00::/7 unique local, ff00::/8 multicast
+  if ((first & 0xffc0) === 0xfe80) return true;
+  if ((first & 0xfe00) === 0xfc00) return true;
+  if ((first & 0xff00) === 0xff00) return true;
+  return false;
 }
 
 function isLoopbackHostname(hostname: string): boolean {
@@ -209,20 +307,7 @@ export function validateDownloadUrl(urlStr: string, allowLocalForTesting: boolea
       return allowLocalForTesting && hostname === '127.0.0.1';
     }
   } else if (ipType === 6) {
-    const mappedV4 = extractMappedIPv4(hostname);
-    if (mappedV4) {
-      return !isPrivateIPv4(mappedV4);
-    }
-    if (
-      hostname === '::1' ||
-      hostname === '::' ||
-      hostname === '0:0:0:0:0:0:0:1' ||
-      hostname === '0:0:0:0:0:0:0:0' ||
-      hostname.startsWith('fe80:') ||
-      hostname.startsWith('fc') ||
-      hostname.startsWith('fd') ||
-      hostname.startsWith('ff')
-    ) {
+    if (isPrivateIPv6(hostname)) {
       return false;
     }
   }
@@ -232,6 +317,81 @@ export function validateDownloadUrl(urlStr: string, allowLocalForTesting: boolea
   }
 
   return true;
+}
+
+/**
+ * Проверяет URL с DNS-разрешением хоста для защиты от DNS rebinding и SSRF через домены вида *.nip.io.
+ */
+export async function validateResolvedDownloadUrl(
+  urlStr: string,
+  allowLocalForTesting: boolean = false
+): Promise<boolean> {
+  if (!validateDownloadUrl(urlStr, allowLocalForTesting)) {
+    return false;
+  }
+  const parsed = new URL(urlStr.trim());
+  const rawHost = parsed.hostname.toLowerCase().trim().replace(/\.+$/, '');
+  const hostname = rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1) : rawHost;
+
+  if (net.isIP(hostname) !== 0) {
+    return true;
+  }
+  if (allowLocalForTesting && hostname === 'localhost') {
+    return true;
+  }
+
+  try {
+    const records = await dns.lookup(hostname, { all: true });
+    if (!records || records.length === 0) return false;
+    for (const rec of records) {
+      if (rec.family === 4) {
+        if (isPrivateIPv4(rec.address)) {
+          if (!(allowLocalForTesting && rec.address === '127.0.0.1')) return false;
+        }
+      } else if (rec.family === 6) {
+        if (isPrivateIPv6(rec.address)) return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const ALLOWED_MOD_CDN_HOSTS = new Set<string>([
+  'cdn.modrinth.com',
+  'api.modrinth.com',
+  'modrinth.com',
+  'hangar.papermc.io',
+  'hangarcdn.papermc.io',
+  'api.spiget.org',
+  'www.spigotmc.org',
+  'spigotmc.org',
+  'github.com',
+  'api.github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+  'github-releases.githubusercontent.com',
+  'edge.forgecdn.net',
+  'mediafilez.forgecdn.net',
+  'api.curseforge.com',
+  'api.polymart.org',
+  'polymart.org',
+]);
+
+/**
+ * Allowlist прямых ссылок для POST /api/mods/install.
+ */
+export function isAllowedModDownloadUrl(urlStr: string): boolean {
+  if (!validateDownloadUrl(urlStr, false)) return false;
+  try {
+    const u = new URL(urlStr.trim());
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return false;
+    const host = u.hostname.toLowerCase();
+    return ALLOWED_MOD_CDN_HOSTS.has(host) || host.endsWith('.githubusercontent.com') || host.endsWith('.forgecdn.net');
+  } catch {
+    return false;
+  }
 }
 
 /**

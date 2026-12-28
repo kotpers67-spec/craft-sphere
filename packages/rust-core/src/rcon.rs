@@ -279,7 +279,10 @@ impl RconClient {
             Ok(res) => res?,
             Err(_) => return Err(RconError::Timeout),
         };
-        self.stream.flush().await?;
+        match timeout(self.timeout_duration, self.stream.flush()).await {
+            Ok(res) => res?,
+            Err(_) => return Err(RconError::Timeout),
+        };
         Ok(())
     }
 

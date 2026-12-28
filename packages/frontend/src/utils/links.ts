@@ -75,14 +75,10 @@ export async function openExternalUrl(targetUrl: string): Promise<boolean> {
   }
 
   try {
-    const electronApi = (window as any).craftSphere || (window as any).electronAPI;
+    const electronApi = window.craftSphere || window.electronAPI;
     if (electronApi?.openExternalUrl) {
       const ok = await electronApi.openExternalUrl(url);
       if (ok) return true;
-    }
-    if (electronApi?.openExternal) {
-      await electronApi.openExternal(url);
-      return true;
     }
   } catch {}
 
